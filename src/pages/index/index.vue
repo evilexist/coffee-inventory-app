@@ -53,6 +53,9 @@
             <text class="title">{{ bean.name }}</text>
             <text class="bean-meta text-muted">{{ getBeanMeta(bean) }}</text>
             <text v-if="getBeanBatchMeta(bean)" class="bean-submeta caption">{{ getBeanBatchMeta(bean) }}</text>
+            <view v-if="getFlavorTags(bean).length" class="flavor-tags" aria-label="风味标签">
+              <text v-for="tag in getFlavorTags(bean)" :key="tag" class="flavor-tag">{{ tag }}</text>
+            </view>
           </view>
           <view class="bean-stock" aria-label="库存克重">
             <text class="stock-num">{{ bean.stock }}</text>
@@ -77,7 +80,9 @@
           <span class="sheet-span-block">
             <span class="sheet-span-title">{{ activeBean?.name }}</span>
             <span class="sheet-span-meta">{{ activeBean ? getSheetSummarySpan(activeBean) : '' }}</span>
-            <span v-if="activeBean?.flavorNotes?.trim()" class="sheet-span-meta">风味： {{ activeBean.flavorNotes.trim() }}</span>
+            <view v-if="activeBean && getFlavorTags(activeBean).length" class="sheet-flavor-tags" aria-label="风味标签">
+              <text v-for="tag in getFlavorTags(activeBean!)" :key="tag" class="flavor-tag">{{ tag }}</text>
+            </view>
             <span v-if="activeBean?.description?.trim()" class="sheet-span-meta">备注： {{ activeBean.description.trim() }}</span>
           </span>
           <span class="sheet-span-actions">
@@ -91,9 +96,9 @@
             <text v-if="activeBean ? getSheetSummarySpan(activeBean) : ''" class="caption" style="margin-top: 4px; display: block">
               {{ activeBean ? getSheetSummarySpan(activeBean) : '' }}
             </text>
-            <text v-if="activeBean?.flavorNotes?.trim()" class="caption" style="margin-top: 4px; display: block">
-              风味： {{ activeBean.flavorNotes.trim() }}
-            </text>
+            <view v-if="activeBean && getFlavorTags(activeBean).length" class="sheet-flavor-tags" style="margin-top: 4px" aria-label="风味标签">
+              <text v-for="tag in getFlavorTags(activeBean!)" :key="tag" class="flavor-tag">{{ tag }}</text>
+            </view>
             <text v-if="activeBean?.description?.trim()" class="caption" style="margin-top: 4px; display: block">
               备注： {{ activeBean.description.trim() }}
             </text>
@@ -173,6 +178,7 @@ import { checkAuth } from '../../utils/auth';
 import { generateId } from '../../utils/common';
 
 const beans = ref<CoffeeBean[]>([]);
+const initialWeightMap = ref<Record<string, number>>({});
 const showActions = ref(false);
 const activeBean = ref<CoffeeBean | null>(null);
 const showInModal = ref(false);
@@ -198,12 +204,58 @@ const loadData = async () => {
     const result = await storage.getBeans(1, PAGE_LIMIT);
     beans.value = result.data;
     hasMore.value = result.pagination.hasMore;
+    // 加载初始重量（用于计算每克价格），失败不影响列表展示
+    await loadInitialWeights();
   } catch (error) {
     console.error('Failed to load beans:', error);
     beans.value = localCache.getBeans().slice(0, PAGE_LIMIT);
     hasMore.value = localCache.getBeans().length > PAGE_LIMIT;
   } finally {
     loading.value = false;
+  }
+};
+
+// 从出入库记录推导每款豆子的初始重量（新建豆子时自动生成的 IN 记录）
+const loadInitialWeights = async () => {
+  try {
+    const allLogs: InventoryLog[] = [];
+    let page = 1;
+    const limit = 100;
+    let hasMoreLogs = true;
+    while (hasMoreLogs) {
+      const res = await storage.getLogs(undefined, page, limit);
+      allLogs.push(...res.data);
+      hasMoreLogs = res.pagination.hasMore;
+      page += 1;
+    }
+
+    // 优先取 note 为「由系统初始化入库」的 IN 记录；否则回退到最早的 IN 记录
+    const initByNote: Record<string, InventoryLog> = {};
+    const earliestIn: Record<string, InventoryLog> = {};
+    for (const log of allLogs) {
+      if (log.type !== 'IN') continue;
+      if (log.note && log.note.includes('由系统初始化入库')) {
+        const existing = initByNote[log.beanId];
+        if (!existing) initByNote[log.beanId] = log;
+      }
+      const cur = earliestIn[log.beanId];
+      if (!cur || log.date < cur.date) {
+        earliestIn[log.beanId] = log;
+      }
+    }
+
+    const map: Record<string, number> = {};
+    const beanIds = new Set([...Object.keys(initByNote), ...Object.keys(earliestIn)]);
+    for (const beanId of beanIds) {
+      const log = initByNote[beanId] || earliestIn[beanId];
+      if (log && log.amount > 0) {
+        map[beanId] = log.amount;
+      }
+    }
+    initialWeightMap.value = map;
+  } catch (error) {
+    console.error('Failed to load initial weights:', error);
+    initialWeightMap.value = {};
   }
 };
 
@@ -366,9 +418,10 @@ const getBeanBatchMeta = (bean: CoffeeBean) => {
   const roastLevel = (bean.roastLevel || '').trim();
   const roastDate = (bean.roastDate || '').trim();
   const price = typeof bean.referencePrice === 'number' ? bean.referencePrice : undefined;
+  const initialWeight = initialWeightMap.value[bean.id];
 
   if (roastDate) {
-    const stageIcon = getRoastingStageIcon(roastDate);
+    const stageIcon = (bean.stock ?? 0) > 0 ? getRoastingStageIcon(roastDate) : '';
     const roastDateText = stageIcon ? `${stageIcon} ${roastDate}烘焙` : `${roastDate}烘焙`;
     parts.push(roastDateText);
   }
@@ -376,8 +429,22 @@ const getBeanBatchMeta = (bean: CoffeeBean) => {
     const agtronDisplay = bean.agtron !== undefined && bean.agtron !== null ? `#${bean.agtron}` : '';
     parts.push(agtronDisplay ? `${roastLevel}${agtronDisplay}` : roastLevel);
   }
-  if (price !== undefined) parts.push(`参考价 ${price}元`);
+  if (price !== undefined && initialWeight && initialWeight > 0) {
+    const pricePerGram = price / initialWeight;
+    parts.push(`每克价格 ${pricePerGram.toFixed(2)}元/g`);
+  }
   return parts.join(' · ');
+};
+
+// 将风味描述字符串按常见标点拆分为 tag 列表
+const FLAVOR_SPLIT_RE = /[、,，;；/|·\s]+/;
+const getFlavorTags = (bean: CoffeeBean): string[] => {
+  const raw = (bean.flavorNotes || '').trim();
+  if (!raw) return [];
+  return raw
+    .split(FLAVOR_SPLIT_RE)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
 };
 
 const goToLogs = (bean: CoffeeBean) => {
@@ -629,6 +696,33 @@ const deleteBean = (id: string) => {
   display: block;
   margin-top: var(--space-xs);
   color: var(--text-subtle);
+}
+
+.flavor-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
+.sheet-flavor-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.flavor-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-sm);
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  color: var(--primary);
+  background: var(--bg-warm);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-full);
+  white-space: nowrap;
 }
 
 .bean-stock {
