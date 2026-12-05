@@ -94,7 +94,19 @@
           </view>
           <view class="form-group">
             <text class="label">滤杯 <text class="label-optional">（选填）</text></text>
-            <input class="input" v-model="form.dripper" placeholder="例如：V60 / Kalita / Origami" aria-label="滤杯" />
+            <radio-group class="radio-group" @change="onDripperChange" aria-label="滤杯选择">
+              <label v-for="opt in dripperOptions" :key="opt" class="radio-item">
+                <radio :value="opt" :checked="form.dripperChoice === opt" />
+                <text class="radio-text">{{ opt }}</text>
+              </label>
+            </radio-group>
+            <input
+              v-if="form.dripperChoice === '其他'"
+              class="input mt-10"
+              v-model="form.dripperCustom"
+              placeholder="请输入滤杯"
+              aria-label="自定义滤杯"
+            />
           </view>
           <view class="form-group">
             <text class="label">滤纸 <text class="label-optional">（选填）</text></text>
@@ -194,7 +206,8 @@ const form = reactive({
   dose: '',
   brewMethodChoice: '手冲',
   brewMethodCustom: '',
-  dripper: '',
+  dripperChoice: 'V60',
+  dripperCustom: '',
   filterPaper: '',
   ratioWater: 15,
   waterTemp: '',
@@ -209,6 +222,7 @@ const form = reactive({
 
 const brewMethodOptions = ['手冲', '杯测', '聪明杯', '爱乐压', '法压壶', '冷萃', '冰滴', '其他'];
 const grinderOptions = ['MAVO幻刺Pro', '司令官C40', '1ZPresso', '迈赫迪EK43', 'Ditting807', 'Baratza Encore', 'Fellow Ode', '其他'];
+const dripperOptions = ['V60', 'Origami', '金龙滤杯B75', '其他'];
 
 onLoad((options: any) => {
   if (options.beanId) {
@@ -322,11 +336,16 @@ const onGrinderChange = (e: any) => {
   form.grinderChoice = e.detail.value;
 };
 
+const onDripperChange = (e: any) => {
+  form.dripperChoice = e.detail.value;
+};
+
 const resetForm = () => {
   form.dose = '';
   form.brewMethodChoice = '手冲';
   form.brewMethodCustom = '';
-  form.dripper = '';
+  form.dripperChoice = 'V60';
+  form.dripperCustom = '';
   form.filterPaper = '';
   form.ratioWater = 15;
   form.waterTemp = '';
@@ -415,13 +434,17 @@ const saveRecord = async () => {
       return;
     }
 
+    const dripper = form.dripperChoice === '其他'
+      ? form.dripperCustom.trim()
+      : form.dripperChoice;
+
     const newRecord: TastingRecord = {
       id: generateId('tasting'),
       beanId: targetBeanId.value,
       date: new Date().toISOString(),
       dose: doseNum,
       brewMethod,
-      dripper: form.dripper.trim(),
+      dripper,
       filterPaper: form.filterPaper.trim(),
       grinder,
       ratio: `1:${form.ratioWater}`,
