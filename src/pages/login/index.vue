@@ -60,7 +60,9 @@
 
 <script>
 import { ref } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
 import { api } from '../../utils/api';
+import { isLoggedIn, isRemembered, saveAuth } from '../../utils/auth';
 import pkg from '../../../package.json';
 
 export default {
@@ -72,6 +74,27 @@ export default {
     const error = ref('');
     const rememberMe = ref(true);
     const version = ref(pkg.version);
+
+    // 启动时若本地存在有效登录态（勾选过「记住我」），直接跳过登录页
+    let redirecting = false;
+    const tryAutoLogin = () => {
+      if (redirecting) return;
+      if (!isLoggedIn() || !isRemembered()) return;
+
+      redirecting = true;
+      uni.switchTab({
+        url: '/pages/index/index',
+        fail: () => {
+          // 兜底：switchTab 失败时用 reLaunch
+          uni.reLaunch({
+            url: '/pages/index/index',
+            fail: () => { redirecting = false; }
+          });
+        }
+      });
+    };
+
+    onShow(tryAutoLogin);
     
     const handleLogin = async () => {
       if (!username.value || !password.value) {
@@ -92,9 +115,8 @@ export default {
           return;
         }
         
-        // 保存token和用户信息到本地存储
-        uni.setStorageSync('auth_token', result.token);
-        uni.setStorageSync('user_info', result.user);
+        // 保存token、用户信息、记住我标记与过期时间
+        saveAuth(result.token, result.user, rememberMe.value, result.expiresIn);
         
         // 跳转到首页
         uni.switchTab({

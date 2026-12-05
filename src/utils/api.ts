@@ -27,7 +27,7 @@ export const api = {
       }
       
       const data = await res.json();
-      return { success: true, token: data.token, user: data.user };
+      return { success: true, token: data.token, user: data.user, expiresIn: data.expiresIn };
     } catch (error) {
       console.error('登录请求失败:', error);
       return { success: false, error: '网络错误，请检查连接' };

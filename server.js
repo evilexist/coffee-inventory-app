@@ -25,7 +25,9 @@ const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is required');
 }
-const JWT_EXPIRES_IN = '7d';
+// 勾选「记住我」时 30 天免登录；未勾选时仅维持 1 天
+const REMEMBER_EXPIRES_IN = '30d';
+const SESSION_EXPIRES_IN = '1d';
 
 // ==================== 数据库初始化 ====================
 // 业务表结构以 db/migrations 与 db/schema.sql 为准；本地服务器只做校验，不再偷偷建表。
@@ -174,7 +176,9 @@ app.post('/api/auth/login', async (req, res) => {
 async function performLogin(req, res) {
   await ensureAuthSchemaReady();
 
-  const { username, password } = req.body;
+  const { username, password, rememberMe } = req.body;
+  // 兼容旧客户端：未传 rememberMe 时按「记住我」处理
+  const remember = rememberMe !== false;
 
   if (!username || !password) {
     return res.status(400).json({ error: '用户名和密码不能为空' });
@@ -209,15 +213,18 @@ async function performLogin(req, res) {
   );
 
   // 生成JWT token
+  const expiresIn = remember ? REMEMBER_EXPIRES_IN : SESSION_EXPIRES_IN;
   const token = jwt.sign(
     { userId: user.id, username: user.username },
     JWT_SECRET,
-    { expiresIn: JWT_EXPIRES_IN }
+    { expiresIn }
   );
 
   return res.status(200).json({
     success: true,
     token,
+    // 秒，供前端计算本地过期时间
+    expiresIn: remember ? 30 * 24 * 60 * 60 : 24 * 60 * 60,
     user: {
       id: user.id,
       username: user.username,

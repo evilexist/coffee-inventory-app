@@ -52,6 +52,8 @@ function forceLogout(): void {
   try {
     uni.removeStorageSync('auth_token');
     uni.removeStorageSync('user_info');
+    uni.removeStorageSync('auth_remember');
+    uni.removeStorageSync('auth_expires_at');
   } catch (e) {
     console.error('清理登录态失败:', e);
   }

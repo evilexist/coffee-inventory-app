@@ -174,7 +174,7 @@ import { storage, localCache } from '../../utils/storage';
 import { api } from '../../utils/api';
 import { exportDataToFile } from '../../utils/export';
 import { onShow } from '@dcloudio/uni-app';
-import { checkAuth } from '../../utils/auth';
+import { checkAuth, clearAuth } from '../../utils/auth';
 import { generateId } from '../../utils/common';
 
 const beans = ref<CoffeeBean[]>([]);
@@ -334,8 +334,7 @@ const openExport = () => {
           confirmColor: '#DD524D',
           success: (r: any) => {
             if (r.confirm) {
-              uni.removeStorageSync('auth_token');
-              uni.removeStorageSync('user_info');
+              clearAuth();
               (uni as any).reLaunch({
                 url: '/pages/login/index'
               });
