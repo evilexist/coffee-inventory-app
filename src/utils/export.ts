@@ -141,10 +141,31 @@ const downloadTextFile = (fileName: string, text: string, mime: string) => {
   }
 };
 
+// 逐个分页拉取全量数据，避免导出（备份）只包含默认分页的前 20 条
+const fetchAllPages = async <T>(
+  fetchPage: (page: number, limit: number) => Promise<{ data: T[]; pagination: { hasMore: boolean } }>,
+  pageSize = 100
+): Promise<T[]> => {
+  const all: T[] = [];
+  let page = 1;
+  let hasMore = true;
+
+  while (hasMore) {
+    const result = await fetchPage(page, pageSize);
+    all.push(...result.data);
+    hasMore = Boolean(result.pagination?.hasMore) && result.data.length > 0;
+    page += 1;
+  }
+
+  return all;
+};
+
 export const exportDataToFile = async (format: ExportFormat) => {
-  const beans = await storage.getBeans();
-  const logs = await storage.getLogs();
-  const records = await storage.getTastingRecords();
+  const [beans, logs, records] = await Promise.all([
+    fetchAllPages((page, limit) => storage.getBeans(page, limit)),
+    fetchAllPages((page, limit) => storage.getLogs(undefined, page, limit)),
+    fetchAllPages((page, limit) => storage.getTastingRecords(undefined, page, limit))
+  ]);
 
   const now = new Date();
   const ts = formatDateTimeForFileName(now);

@@ -229,6 +229,28 @@ async function updateBean(req: VercelRequest, res: VercelResponse, userId: strin
 
   await ensureActiveBeanExists(id, userId);
 
+  // 库存必须走 PATCH / 出入库 / 品饮等受控链路，禁止通过通用编辑接口直接改写
+  // （否则可绕过原子扣减与非负校验，造成账实不一致）
+  if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'stock')) {
+    const current = await sql`
+      SELECT stock
+      FROM coffee_beans
+      WHERE id = ${id} AND user_id = ${userId} AND deleted_at IS NULL
+    `;
+
+    if (current.length === 0) {
+      throw new ApiError(409, 'BEAN_DELETED', '该咖啡豆已删除，无法继续操作');
+    }
+
+    if (Number(req.body.stock) !== Number(current[0].stock)) {
+      throw new ApiError(
+        400,
+        'STOCK_UPDATE_NOT_ALLOWED',
+        '库存不能通过编辑接口直接修改，请使用出入库或品饮接口调整库存'
+      );
+    }
+  }
+
   try {
     const result = await sql`
       UPDATE coffee_beans SET
@@ -246,7 +268,6 @@ async function updateBean(req: VercelRequest, res: VercelResponse, userId: strin
         process = ${fields.process},
         roast_date = ${fields.roast_date},
         reference_price = ${fields.reference_price},
-        stock = ${fields.stock},
         description = ${fields.description},
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ${id} AND user_id = ${userId} AND deleted_at IS NULL

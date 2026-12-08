@@ -364,6 +364,20 @@ app.put('/api/beans', async (req, res) => {
       return res.status(400).json({ error: '咖啡豆名称不能为空' });
     }
 
+    // 库存必须走 PATCH / 出入库 / 品饮等受控链路，禁止通过通用编辑接口直接改写
+    if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'stock')) {
+      const current = await pool.query(
+        'SELECT stock FROM coffee_beans WHERE id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      if (current.rows.length === 0) {
+        return res.status(409).json({ error: '该咖啡豆已删除，无法继续操作' });
+      }
+      if (Number(req.body.stock) !== Number(current.rows[0].stock)) {
+        return res.status(400).json({ error: '库存不能通过编辑接口直接修改，请使用出入库或品饮接口调整库存' });
+      }
+    }
+
     const result = await pool.query(`
       UPDATE coffee_beans SET
         name = $1,
@@ -379,16 +393,15 @@ app.put('/api/beans', async (req, res) => {
         process = $11,
         roast_date = $12,
         reference_price = $13,
-        stock = $14,
-        description = $15,
+        description = $14,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $16 AND user_id = $17
+      WHERE id = $15 AND user_id = $16
       RETURNING *
     `, [
       fields.name, fields.origin_country, fields.origin_region, fields.origin,
       fields.brand_roaster, fields.producer, fields.altitude, fields.variety,
       fields.flavor_notes, fields.roast_level, fields.process, fields.roast_date,
-      fields.reference_price, fields.stock, fields.description, id, userId
+      fields.reference_price, fields.description, id, userId
     ]);
 
     if (result.rows.length === 0) {
