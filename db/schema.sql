@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS coffee_beans (
   process VARCHAR(100),
   roast_date VARCHAR(50),
   reference_price DECIMAL(10,2),
+  initial_weight DECIMAL(10,2) CHECK (initial_weight IS NULL OR initial_weight > 0),
   stock DECIMAL(10,2) DEFAULT 0,
   description TEXT,
   deleted_at TIMESTAMP,

@@ -35,6 +35,12 @@ const buildMarkdown = (beans: CoffeeBean[], logs: InventoryLog[], records: Tasti
       const originCountry = (b.originCountry || '').trim();
       const originRegion = (b.originRegion || '').trim();
       const origin = originCountry && originRegion ? `${originCountry}·${originRegion}` : originCountry || originRegion || (b.origin || '').trim();
+      const priceText =
+        typeof b.referencePrice !== 'number'
+          ? ''
+          : typeof b.initialWeight === 'number' && b.initialWeight > 0
+            ? `参考价 ${b.referencePrice}元 / 初始重量 ${b.initialWeight}g · 每克 ${(b.referencePrice / b.initialWeight).toFixed(2)}元`
+            : `参考价 ${b.referencePrice}元`;
       const tags = [
         (b.brandRoaster || '').trim(),
         origin,
@@ -42,7 +48,7 @@ const buildMarkdown = (beans: CoffeeBean[], logs: InventoryLog[], records: Tasti
         b.agtron !== undefined && b.agtron !== null ? `#${b.agtron}` : '',
         (b.process || '').trim(),
         (b.roastDate || '').trim() ? `烘焙 ${b.roastDate.trim()}` : '',
-        typeof b.referencePrice === 'number' ? `参考价 ${b.referencePrice}元` : ''
+        priceText
       ].filter(Boolean);
 
       return `| ${escapeMd(b.name)} | ${escapeMd(tags.join(' / '))} | ${b.stock} |`;

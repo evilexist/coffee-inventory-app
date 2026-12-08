@@ -84,6 +84,9 @@
               <text v-for="tag in getFlavorTags(activeBean!)" :key="tag" class="flavor-tag">{{ tag }}</text>
             </view>
             <span v-if="activeBean?.description?.trim()" class="sheet-span-meta">备注： {{ activeBean.description.trim() }}</span>
+            <span v-if="activeBean && getBeanPriceDetail(activeBean)" class="sheet-span-meta">
+              {{ activeBean ? getBeanPriceDetail(activeBean) : '' }}
+            </span>
           </span>
           <span class="sheet-span-actions">
             <span class="sheet-span-action" role="button" tabindex="0" @click="closeActions">关闭</span>
@@ -101,6 +104,9 @@
             </view>
             <text v-if="activeBean?.description?.trim()" class="caption" style="margin-top: 4px; display: block">
               备注： {{ activeBean.description.trim() }}
+            </text>
+            <text v-if="activeBean && getBeanPriceDetail(activeBean)" class="caption" style="margin-top: 4px; display: block">
+              {{ activeBean ? getBeanPriceDetail(activeBean) : '' }}
             </text>
           </view>
           <view class="sheet-header-actions">
@@ -178,7 +184,6 @@ import { checkAuth, clearAuth } from '../../utils/auth';
 import { generateId } from '../../utils/common';
 
 const beans = ref<CoffeeBean[]>([]);
-const initialWeightMap = ref<Record<string, number>>({});
 const showActions = ref(false);
 const activeBean = ref<CoffeeBean | null>(null);
 const showInModal = ref(false);
@@ -204,58 +209,12 @@ const loadData = async () => {
     const result = await storage.getBeans(1, PAGE_LIMIT);
     beans.value = result.data;
     hasMore.value = result.pagination.hasMore;
-    // 加载初始重量（用于计算每克价格），失败不影响列表展示
-    await loadInitialWeights();
   } catch (error) {
     console.error('Failed to load beans:', error);
     beans.value = localCache.getBeans().slice(0, PAGE_LIMIT);
     hasMore.value = localCache.getBeans().length > PAGE_LIMIT;
   } finally {
     loading.value = false;
-  }
-};
-
-// 从出入库记录推导每款豆子的初始重量（新建豆子时自动生成的 IN 记录）
-const loadInitialWeights = async () => {
-  try {
-    const allLogs: InventoryLog[] = [];
-    let page = 1;
-    const limit = 100;
-    let hasMoreLogs = true;
-    while (hasMoreLogs) {
-      const res = await storage.getLogs(undefined, page, limit);
-      allLogs.push(...res.data);
-      hasMoreLogs = res.pagination.hasMore;
-      page += 1;
-    }
-
-    // 优先取 note 为「由系统初始化入库」的 IN 记录；否则回退到最早的 IN 记录
-    const initByNote: Record<string, InventoryLog> = {};
-    const earliestIn: Record<string, InventoryLog> = {};
-    for (const log of allLogs) {
-      if (log.type !== 'IN') continue;
-      if (log.note && log.note.includes('由系统初始化入库')) {
-        const existing = initByNote[log.beanId];
-        if (!existing) initByNote[log.beanId] = log;
-      }
-      const cur = earliestIn[log.beanId];
-      if (!cur || log.date < cur.date) {
-        earliestIn[log.beanId] = log;
-      }
-    }
-
-    const map: Record<string, number> = {};
-    const beanIds = new Set([...Object.keys(initByNote), ...Object.keys(earliestIn)]);
-    for (const beanId of beanIds) {
-      const log = initByNote[beanId] || earliestIn[beanId];
-      if (log && log.amount > 0) {
-        map[beanId] = log.amount;
-      }
-    }
-    initialWeightMap.value = map;
-  } catch (error) {
-    console.error('Failed to load initial weights:', error);
-    initialWeightMap.value = {};
   }
 };
 
@@ -412,12 +371,32 @@ const getRoastingStageIcon = (roastDate: string): string => {
   return '🔴';
 };
 
+// 每克价格只依赖建豆时存下的 initialWeight，不再回推出入库记录
+const getBeanPrice = (bean: CoffeeBean) => {
+  const price = typeof bean.referencePrice === 'number' ? bean.referencePrice : undefined;
+  const weight =
+    typeof bean.initialWeight === 'number' && bean.initialWeight > 0 ? bean.initialWeight : undefined;
+  return { price, weight };
+};
+
+const getBeanPriceMeta = (bean: CoffeeBean) => {
+  const { price, weight } = getBeanPrice(bean);
+  if (price === undefined) return '';
+  if (weight === undefined) return `参考价 ${price} 元`;
+  return `每克价格 ${(price / weight).toFixed(2)}元/g`;
+};
+
+const getBeanPriceDetail = (bean: CoffeeBean) => {
+  const { price, weight } = getBeanPrice(bean);
+  if (price === undefined) return '';
+  if (weight === undefined) return `参考价 ${price} 元`;
+  return `参考价 ${price} 元 / ${weight} 克 · 每克 ${(price / weight).toFixed(2)} 元/g`;
+};
+
 const getBeanBatchMeta = (bean: CoffeeBean) => {
   const parts: string[] = [];
   const roastLevel = (bean.roastLevel || '').trim();
   const roastDate = (bean.roastDate || '').trim();
-  const price = typeof bean.referencePrice === 'number' ? bean.referencePrice : undefined;
-  const initialWeight = initialWeightMap.value[bean.id];
 
   if (roastDate) {
     const stageIcon = (bean.stock ?? 0) > 0 ? getRoastingStageIcon(roastDate) : '';
@@ -428,10 +407,8 @@ const getBeanBatchMeta = (bean: CoffeeBean) => {
     const agtronDisplay = bean.agtron !== undefined && bean.agtron !== null ? `#${bean.agtron}` : '';
     parts.push(agtronDisplay ? `${roastLevel}${agtronDisplay}` : roastLevel);
   }
-  if (price !== undefined && initialWeight && initialWeight > 0) {
-    const pricePerGram = price / initialWeight;
-    parts.push(`每克价格 ${pricePerGram.toFixed(2)}元/g`);
-  }
+  const priceMeta = getBeanPriceMeta(bean);
+  if (priceMeta) parts.push(priceMeta);
   return parts.join(' · ');
 };
 

@@ -8,7 +8,7 @@ const BUSINESS_SCHEMA: Record<string, string[]> = {
   coffee_beans: [
     'id', 'user_id', 'name', 'origin_country', 'origin_region', 'origin', 'brand_roaster',
     'producer', 'altitude', 'variety', 'flavor_notes', 'roast_level', 'agtron', 'process',
-    'roast_date', 'reference_price', 'stock', 'description', 'deleted_at', 'created_at', 'updated_at'
+    'roast_date', 'reference_price', 'initial_weight', 'stock', 'description', 'deleted_at', 'created_at', 'updated_at'
   ],
   inventory_logs: ['id', 'user_id', 'bean_id', 'name', 'type', 'amount', 'date', 'roast_date', 'note', 'created_at'],
   tasting_records: [

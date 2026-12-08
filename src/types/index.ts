@@ -21,6 +21,7 @@ export interface CoffeeBean {
   process: string;
   roastDate: string;
   referencePrice?: number;
+  initialWeight?: number; // 建豆时这一批的初始重量（克），与当前库存 stock 不同
   stock: number; // in grams
   description?: string;
   deletedAt?: string;

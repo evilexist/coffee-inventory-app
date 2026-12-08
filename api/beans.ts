@@ -170,13 +170,13 @@ async function createBean(req: VercelRequest, res: VercelResponse, userId: strin
           INSERT INTO coffee_beans (
             id, user_id, name, origin_country, origin_region, origin, brand_roaster,
             producer, altitude, variety, flavor_notes, roast_level, agtron, process,
-            roast_date, reference_price, stock, description
+            roast_date, reference_price, stock, initial_weight, description
           ) VALUES (
             ${fields.id}, ${fields.user_id}, ${fields.name}, ${fields.origin_country},
             ${fields.origin_region}, ${fields.origin}, ${fields.brand_roaster},
             ${fields.producer}, ${fields.altitude}, ${fields.variety},
             ${fields.flavor_notes}, ${fields.roast_level}, ${fields.agtron}, ${fields.process},
-            ${fields.roast_date}, ${fields.reference_price}, ${fields.stock},
+            ${fields.roast_date}, ${fields.reference_price}, ${fields.stock}, ${fields.stock},
             ${fields.description}
           )
           RETURNING *

@@ -40,7 +40,7 @@ const BUSINESS_SCHEMA = {
   coffee_beans: [
     'id', 'user_id', 'name', 'origin_country', 'origin_region', 'origin', 'brand_roaster',
     'producer', 'altitude', 'variety', 'flavor_notes', 'roast_level', 'agtron', 'process',
-    'roast_date', 'reference_price', 'stock', 'description', 'deleted_at', 'created_at', 'updated_at'
+    'roast_date', 'reference_price', 'initial_weight', 'stock', 'description', 'deleted_at', 'created_at', 'updated_at'
   ],
   inventory_logs: ['id', 'user_id', 'bean_id', 'name', 'type', 'amount', 'date', 'roast_date', 'note', 'created_at'],
   tasting_records: [
@@ -332,8 +332,8 @@ app.post('/api/beans', async (req, res) => {
       INSERT INTO coffee_beans (
         id, user_id, name, origin_country, origin_region, origin, brand_roaster,
         producer, altitude, variety, flavor_notes, roast_level, process,
-        roast_date, reference_price, stock, description
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+        roast_date, reference_price, stock, initial_weight, description
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
       RETURNING *
     `, [
       fields.id, fields.user_id, fields.name, fields.origin_country,
@@ -341,6 +341,7 @@ app.post('/api/beans', async (req, res) => {
       fields.producer, fields.altitude, fields.variety,
       fields.flavor_notes, fields.roast_level, fields.process,
       fields.roast_date, fields.reference_price, fields.stock,
+      Number(fields.stock) > 0 ? fields.stock : null,
       fields.description
     ]);
 

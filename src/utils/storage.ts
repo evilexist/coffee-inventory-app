@@ -389,6 +389,7 @@ const normalizeCoffeeBean = (raw: any): CoffeeBean => {
     process: normalizeString(raw?.process),
     roastDate: normalizeString(raw?.roast_date || raw?.roastDate),
     referencePrice: normalizeOptionalNumber(raw?.reference_price || raw?.referencePrice),
+    initialWeight: normalizeOptionalNumber(raw?.initial_weight ?? raw?.initialWeight),
     stock: Math.round(normalizeNumber(raw?.stock) || 0),
     description,
     deletedAt: normalizeString(raw?.deleted_at || raw?.deletedAt) || undefined
