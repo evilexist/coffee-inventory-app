@@ -44,12 +44,16 @@
 > v1.0.47:将参考价的展示替换为了每克价格；风味描述现在以标签展示；库存为0的咖啡豆不再显示养豆期图标。
 > v1.0.48:调整了品饮记录中滤杯输入的交互方式，从纯文本输入升级为“快捷单选 + 自定义输入”模式。
 > v1.0.49:修复了30天免登录未能生效的问题[by OpenCode DSv4.1-flash-free]。
+- 12月8日 部署1次
+> 未发版: 每克价格改为读取建豆时保存的初始重量（`initial_weight`），首页不再扫描全部出入库记录反推；老数据已按初始化流水回填，无法确认的保持 NULL 并回退显示参考价。
+> fix: 导出改为分页拉取全量数据；`PUT /api/beans` 不再允许直接改写库存。
 
 
 
 ## 功能特性
 
 - ☕ **咖啡豆库存管理**：添加、查看、编辑咖啡豆信息
+- 💰 **每克价格**：建豆时记录初始重量，按「参考价 ÷ 初始重量」直接计算；缺失时回退显示参考价
 - 📊 **出入库记录**：完整的库存流水追踪
 - 👅 **品饮记录**：记录品尝体验和评分
 - 🔐 **用户认证**：基于 JWT 的身份验证
@@ -222,10 +226,11 @@ npm run test:mp-weixin
 - `POST /api/auth/login` - 用户登录
 
 ### 咖啡豆管理
-- `GET /api/beans` - 获取咖啡豆列表
-- `POST /api/beans` - 添加咖啡豆
-- `PUT /api/beans/:id` - 更新咖啡豆
-- `DELETE /api/beans/:id` - 删除咖啡豆
+- `GET /api/beans` - 获取咖啡豆列表（分页）
+- `POST /api/beans` - 添加咖啡豆（`stock > 0` 时同时写入 `initial_weight`）
+- `PUT /api/beans?id=<id>` - 更新咖啡豆（不接受修改 `stock`，传入不一致的值返回 400）
+- `PATCH /api/beans?id=<id>` - 调整库存（受控的原子增减）
+- `DELETE /api/beans?id=<id>` - 删除咖啡豆（软删除）
 
 ### 出入库记录
 - `GET /api/inventory` - 获取出入库记录
@@ -239,11 +244,13 @@ npm run test:mp-weixin
 
 项目包含以下主要数据表：
 
-- `coffee_beans` - 咖啡豆基本信息
+- `coffee_beans` - 咖啡豆基本信息（`reference_price` 参考价、`initial_weight` 建豆时这一批的初始重量、`stock` 当前库存）
 - `inventory_logs` - 出入库流水
 - `tasting_records` - 品饮记录
 
 详见 [db/schema.sql](db/schema.sql)。
+
+升级到含 `initial_weight` 的版本前，需先执行 `db/migrations/009_add_initial_weight_to_coffee_beans.sql`。老数据回填脚本为 `scripts/backfill-initial-weight.js`（默认 dry-run，支持 `--check`，生产写库需 `--write --yes`）。
 
 ## 贡献指南
 
