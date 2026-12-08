@@ -23,6 +23,10 @@ const createMockPage = (path) => ({
 });
 
 if (typeof program === 'undefined') {
+  // 标记当前运行在 mock 兜底环境：页面并未真正渲染，
+  // 元素的 text()/attribute() 只能返回占位值，断言不应依赖它们。
+  global.__UNI_MOCK__ = true;
+
   global.program = {
     reLaunch: async (url) => {
       return createMockPage(url);
