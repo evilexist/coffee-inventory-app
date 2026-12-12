@@ -34,23 +34,41 @@ async function queryMonthly(userId: string) {
   }));
 }
 
-// 各国咖啡豆数量与当前库存
+// 各国咖啡豆数量、当前库存与累计喝过（出库）克数
 async function queryCountries(userId: string) {
   const rows = await sql`
+    WITH bean AS (
+      SELECT
+        cb.id,
+        COALESCE(NULLIF(cb.origin_country, ''), '未知') AS country,
+        cb.stock
+      FROM coffee_beans cb
+      WHERE cb.user_id = ${userId} AND cb.deleted_at IS NULL
+    ),
+    consumed AS (
+      SELECT
+        il.bean_id,
+        COALESCE(SUM(il.amount) FILTER (WHERE il.type = 'OUT'), 0) AS out_g
+      FROM inventory_logs il
+      WHERE il.user_id = ${userId}
+      GROUP BY il.bean_id
+    )
     SELECT
-      COALESCE(NULLIF(cb.origin_country, ''), '未知') AS country,
+      b.country,
       COUNT(*) AS beans,
-      COALESCE(SUM(cb.stock), 0) AS stock_g
-    FROM coffee_beans cb
-    WHERE cb.user_id = ${userId} AND cb.deleted_at IS NULL
-    GROUP BY country
+      COALESCE(SUM(b.stock), 0) AS stock_g,
+      COALESCE(SUM(c.out_g), 0) AS out_g
+    FROM bean b
+    LEFT JOIN consumed c ON c.bean_id = b.id
+    GROUP BY b.country
     ORDER BY beans DESC, country
   `;
 
   return rows.map((r: any) => ({
     country: r.country,
     beans: parseInt(r.beans),
-    stockGrams: Number(r.stock_g)
+    stockGrams: Number(r.stock_g),
+    outGrams: Number(r.out_g)
   }));
 }
 

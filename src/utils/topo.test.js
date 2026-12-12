@@ -5,6 +5,7 @@ const {
   drawWorldMap,
   featureBox,
   padCountryId,
+  pickNonOverlappingLabels,
   project,
   resolveCountryId,
   stitchRing
@@ -221,5 +222,42 @@ describe('topo: 绘制调用', () => {
     expect(names.filter((n) => n === 'lineTo')).toHaveLength(6);
     expect(ctx.calls.find((c) => c[0] === 'setFillStyle')[1]).toBe('#123456');
     expect(ctx.calls.find((c) => c[0] === 'setStrokeStyle')[1]).toBe(PALETTE.white);
+  });
+});
+
+describe('topo: 地图标签防重叠', () => {
+  it('按优先级保留标签，重叠的跳过', () => {
+    const picked = pickNonOverlappingLabels(
+      [
+        { key: 'ETH', x: 50, y: 50, text: '埃塞俄比亚', priority: 978 },
+        { key: 'KEN', x: 54, y: 50, text: '肯尼亚', priority: 580 },
+        { key: 'PER', x: 200, y: 50, text: '秘鲁', priority: 190 }
+      ],
+      { fontSize: 10, labelHeight: 12, padding: 2 }
+    );
+    expect(picked).toEqual(['ETH', 'PER']);
+  });
+
+  it('不重叠的标签全部保留，空文本丢弃', () => {
+    const picked = pickNonOverlappingLabels(
+      [
+        { key: 'A', x: 20, y: 20, text: '甲', priority: 1 },
+        { key: 'B', x: 120, y: 20, text: '乙', priority: 1 },
+        { key: 'C', x: 220, y: 20, text: '', priority: 99 }
+      ],
+      { fontSize: 10, labelHeight: 12, padding: 2 }
+    );
+    expect(picked).toEqual(['A', 'B']);
+  });
+
+  it('相邻但不重叠的标签都保留', () => {
+    const picked = pickNonOverlappingLabels(
+      [
+        { key: 'A', x: 50, y: 50, text: '甲', priority: 2 },
+        { key: 'B', x: 80, y: 50, text: '乙', priority: 1 }
+      ],
+      { fontSize: 10, labelHeight: 12, padding: 2 }
+    );
+    expect(picked).toEqual(['A', 'B']);
   });
 });

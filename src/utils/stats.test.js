@@ -5,10 +5,10 @@ const {
   filterRecentMonths,
   formatDateOnly,
   formatSpanDays,
-  maxStockOf,
+  maxConsumedOf,
   monthLabel,
   recentCalendarMonths,
-  sortCountriesByStock,
+  sortCountriesByConsumed,
   sortDepletedByLastOut,
   sumCountryBeans,
   sumCountryStock,
@@ -72,9 +72,9 @@ describe('stats: 月份标签', () => {
 
 describe('stats: 汇总', () => {
   const countries = [
-    { country: '埃塞俄比亚', beans: 2, stockGrams: 120 },
-    { country: '巴西', beans: 3, stockGrams: 80.5 },
-    { country: '未知', beans: 1, stockGrams: 0 }
+    { country: '埃塞俄比亚', beans: 2, stockGrams: 120, outGrams: 300 },
+    { country: '巴西', beans: 3, stockGrams: 80.5, outGrams: 50 },
+    { country: '未知', beans: 1, stockGrams: 0, outGrams: 0 }
   ];
 
   it('豆子数求和', () => {
@@ -87,9 +87,9 @@ describe('stats: 汇总', () => {
     expect(sumCountryStock(null)).toBe(0);
   });
 
-  it('最大库存', () => {
-    expect(maxStockOf(countries)).toBe(120);
-    expect(maxStockOf([])).toBe(0);
+  it('最大累计喝过克数', () => {
+    expect(maxConsumedOf(countries)).toBe(300);
+    expect(maxConsumedOf([])).toBe(0);
   });
 });
 
@@ -145,40 +145,48 @@ describe('stats: 条形高度', () => {
   });
 });
 
-describe('stats: 国家着色', () => {
+describe('stats: 国家着色（按累计喝过）', () => {
   it('没有豆子用最浅的边框色', () => {
-    expect(countryColor({ beans: 0, stockGrams: 0 }, 100)).toBe(PALETTE.borderLight);
-    expect(countryColor({ beans: 0, stockGrams: 50 }, 100)).toBe(PALETTE.borderLight);
+    expect(countryColor({ beans: 0, outGrams: 0 }, 100)).toBe(PALETTE.borderLight);
+    expect(countryColor({ beans: 0, outGrams: 50 }, 100)).toBe(PALETTE.borderLight);
   });
 
-  it('有豆子但没库存用灰色', () => {
-    expect(countryColor({ beans: 2, stockGrams: 0 }, 100)).toBe(PALETTE.textSubtle);
+  it('有豆子但还没喝过用灰色', () => {
+    expect(countryColor({ beans: 2, outGrams: 0 }, 100)).toBe(PALETTE.textSubtle);
   });
 
-  it('按占最大库存比例分四档', () => {
-    expect(countryColor({ beans: 1, stockGrams: 10 }, 100)).toBe(PALETTE.accent);
-    expect(countryColor({ beans: 1, stockGrams: 25 }, 100)).toBe(PALETTE.accent);
-    expect(countryColor({ beans: 1, stockGrams: 26 }, 100)).toBe(PALETTE.primaryLight);
-    expect(countryColor({ beans: 1, stockGrams: 50 }, 100)).toBe(PALETTE.primaryLight);
-    expect(countryColor({ beans: 1, stockGrams: 51 }, 100)).toBe(PALETTE.primary);
-    expect(countryColor({ beans: 1, stockGrams: 75 }, 100)).toBe(PALETTE.primary);
-    expect(countryColor({ beans: 1, stockGrams: 76 }, 100)).toBe(PALETTE.primaryDark);
-    expect(countryColor({ beans: 1, stockGrams: 100 }, 100)).toBe(PALETTE.primaryDark);
+  it('按占最大累计出库比例分四档', () => {
+    expect(countryColor({ beans: 1, outGrams: 10 }, 100)).toBe(PALETTE.accent);
+    expect(countryColor({ beans: 1, outGrams: 25 }, 100)).toBe(PALETTE.accent);
+    expect(countryColor({ beans: 1, outGrams: 26 }, 100)).toBe(PALETTE.primaryLight);
+    expect(countryColor({ beans: 1, outGrams: 50 }, 100)).toBe(PALETTE.primaryLight);
+    expect(countryColor({ beans: 1, outGrams: 51 }, 100)).toBe(PALETTE.primary);
+    expect(countryColor({ beans: 1, outGrams: 75 }, 100)).toBe(PALETTE.primary);
+    expect(countryColor({ beans: 1, outGrams: 76 }, 100)).toBe(PALETTE.primaryDark);
+    expect(countryColor({ beans: 1, outGrams: 100 }, 100)).toBe(PALETTE.primaryDark);
   });
 
-  it('最大库存缺失时直接给最深色', () => {
-    expect(countryColor({ beans: 1, stockGrams: 10 }, 0)).toBe(PALETTE.primaryDark);
+  it('最大累计出库缺失时直接给最深色', () => {
+    expect(countryColor({ beans: 1, outGrams: 10 }, 0)).toBe(PALETTE.primaryDark);
   });
 });
 
 describe('stats: 国家列表排序', () => {
-  it('库存降序 -> 豆种数降序 -> 名称', () => {
+  it('按累计喝过降序 -> 豆种数降序 -> 名称', () => {
     const list = [
-      { country: 'B', beans: 1, stockGrams: 10 },
-      { country: 'A', beans: 3, stockGrams: 10 },
-      { country: 'C', beans: 5, stockGrams: 20 },
-      { country: 'D', beans: 1, stockGrams: 10 }
+      { country: 'B', beans: 1, outGrams: 10 },
+      { country: 'A', beans: 3, outGrams: 10 },
+      { country: 'C', beans: 5, outGrams: 20 },
+      { country: 'D', beans: 1, outGrams: 10 }
     ];
-    expect(sortCountriesByStock(list).map((r) => r.country)).toEqual(['C', 'A', 'B', 'D']);
+    expect(sortCountriesByConsumed(list).map((r) => r.country)).toEqual(['C', 'A', 'B', 'D']);
+  });
+
+  it('没有喝过记录时按豆种数排', () => {
+    const list = [
+      { country: 'B', beans: 1, outGrams: 0 },
+      { country: 'A', beans: 3, outGrams: 0 }
+    ];
+    expect(sortCountriesByConsumed(list).map((r) => r.country)).toEqual(['A', 'B']);
   });
 });

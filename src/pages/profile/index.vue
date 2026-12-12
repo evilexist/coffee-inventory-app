@@ -79,17 +79,34 @@ onShow(() => {
   refreshUser();
 });
 
-const onExport = async (format: 'json' | 'markdown') => {
-  if (exporting.value) return;
+const runExport = async (format: 'json' | 'markdown') => {
   exporting.value = true;
   try {
     await exportDataToFile(format);
+    uni.showToast({ title: '已导出', icon: 'none' });
   } catch (error) {
     console.error('导出失败:', error);
     uni.showToast({ title: '导出失败，请重试', icon: 'none' });
   } finally {
     exporting.value = false;
   }
+};
+
+const onExport = (format: 'json' | 'markdown') => {
+  if (exporting.value) return;
+  const isJson = format === 'json';
+  (uni as any).showModal({
+    title: isJson ? '导出 JSON 备份' : '导出 Markdown',
+    content: isJson
+      ? '将导出全部咖啡豆、出入库与品饮记录，文件会下载到本机。确认导出？'
+      : '将生成可阅读的 Markdown 文件，包含全部记录并下载到本机。确认导出？',
+    confirmText: '导出',
+    confirmColor: '#8B5A2B',
+    success: (res: any) => {
+      if (!res.confirm) return;
+      runExport(format);
+    }
+  });
 };
 
 const onLogout = () => {

@@ -85,40 +85,40 @@ export function barPercent(value, max) {
 }
 
 /**
- * 国家着色：
+ * 国家着色（按累计喝过克数）：
  * - 没有豆子：--border-light
- * - 有豆子但库存为 0：--text-subtle
- * - 有库存：按占最大库存比例分四档（accent / primary-light / primary / primary-dark）
+ * - 有豆子但还没喝过：--text-subtle
+ * - 有喝过：按占最大累计出库比例分四档（accent / primary-light / primary / primary-dark）
  */
-export function countryColor(row, maxStock) {
+export function countryColor(row, maxConsumed) {
   const beans = Number(row && row.beans) || 0;
-  const stock = Number(row && row.stockGrams) || 0;
+  const consumed = Number(row && row.outGrams) || 0;
 
   if (beans <= 0) return PALETTE.borderLight;
-  if (stock <= 0) return PALETTE.textSubtle;
+  if (consumed <= 0) return PALETTE.textSubtle;
 
-  const max = Number(maxStock) || 0;
-  const ratio = max > 0 ? stock / max : 1;
+  const max = Number(maxConsumed) || 0;
+  const ratio = max > 0 ? consumed / max : 1;
   if (ratio <= 0.25) return PALETTE.accent;
   if (ratio <= 0.5) return PALETTE.primaryLight;
   if (ratio <= 0.75) return PALETTE.primary;
   return PALETTE.primaryDark;
 }
 
-/** 国家列表按库存降序，库存相同按豆种数降序，再按名称 */
-export function sortCountriesByStock(countries) {
+/** 国家列表按累计喝过降序，豆种数降序，再按名称 */
+export function sortCountriesByConsumed(countries) {
   return (countries || []).slice().sort((a, b) => {
-    const stockDiff = (Number(b.stockGrams) || 0) - (Number(a.stockGrams) || 0);
-    if (stockDiff !== 0) return stockDiff;
+    const consumedDiff = (Number(b.outGrams) || 0) - (Number(a.outGrams) || 0);
+    if (consumedDiff !== 0) return consumedDiff;
     const beanDiff = (Number(b.beans) || 0) - (Number(a.beans) || 0);
     if (beanDiff !== 0) return beanDiff;
     return String(a.country || '').localeCompare(String(b.country || ''));
   });
 }
 
-export function maxStockOf(countries) {
+export function maxConsumedOf(countries) {
   return (countries || []).reduce(
-    (max, row) => Math.max(max, Number(row && row.stockGrams) || 0),
+    (max, row) => Math.max(max, Number(row && row.outGrams) || 0),
     0
   );
 }

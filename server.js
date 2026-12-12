@@ -711,13 +711,30 @@ async function queryStatsMonthly(userId) {
 
 async function queryStatsCountries(userId) {
   const result = await pool.query(
-    `SELECT
-       COALESCE(NULLIF(cb.origin_country, ''), '未知') AS country,
+    `WITH bean AS (
+       SELECT
+         cb.id,
+         COALESCE(NULLIF(cb.origin_country, ''), '未知') AS country,
+         cb.stock
+       FROM coffee_beans cb
+       WHERE cb.user_id = $1 AND cb.deleted_at IS NULL
+     ),
+     consumed AS (
+       SELECT
+         il.bean_id,
+         COALESCE(SUM(il.amount) FILTER (WHERE il.type = 'OUT'), 0) AS out_g
+       FROM inventory_logs il
+       WHERE il.user_id = $1
+       GROUP BY il.bean_id
+     )
+     SELECT
+       b.country,
        COUNT(*) AS beans,
-       COALESCE(SUM(cb.stock), 0) AS stock_g
-     FROM coffee_beans cb
-     WHERE cb.user_id = $1 AND cb.deleted_at IS NULL
-     GROUP BY country
+       COALESCE(SUM(b.stock), 0) AS stock_g,
+       COALESCE(SUM(c.out_g), 0) AS out_g
+     FROM bean b
+     LEFT JOIN consumed c ON c.bean_id = b.id
+     GROUP BY b.country
      ORDER BY beans DESC, country`,
     [userId]
   );
@@ -725,7 +742,8 @@ async function queryStatsCountries(userId) {
   return result.rows.map((r) => ({
     country: r.country,
     beans: parseInt(r.beans, 10),
-    stockGrams: Number(r.stock_g)
+    stockGrams: Number(r.stock_g),
+    outGrams: Number(r.out_g)
   }));
 }
 

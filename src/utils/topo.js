@@ -158,6 +158,55 @@ export function featureBox(feature, width, height) {
 }
 
 /**
+ * 贪心挑选互不重叠的地图标签：按 priority 从大到小放置，撞到已放置的矩形就跳过。
+ * 小屏上国家挨得近时，宁可少画几个标签，也不要把文字叠在一起。
+ *
+ * @param {Array<{key: string, x: number, y: number, text: string, priority?: number}>} candidates
+ * @param {{fontSize?: number, charWidth?: number, labelHeight?: number, padding?: number}} [options]
+ * @returns {string[]} 可绘制标签的 key
+ */
+export function pickNonOverlappingLabels(candidates, options = {}) {
+  const fontSize = Number(options.fontSize) || 10;
+  const charWidth = Number(options.charWidth) || fontSize;
+  const labelHeight = Number(options.labelHeight) || fontSize + 2;
+  const padding = Number(options.padding) || 2;
+
+  const sorted = (candidates || []).slice().sort((a, b) => {
+    const diff = (Number(b && b.priority) || 0) - (Number(a && a.priority) || 0);
+    if (diff !== 0) return diff;
+    return String(a && a.key).localeCompare(String(b && b.key));
+  });
+
+  const placed = [];
+  const picked = [];
+
+  for (const candidate of sorted) {
+    if (!candidate) continue;
+    const text = String(candidate.text || '');
+    if (!text) continue;
+    const x = Number(candidate.x) || 0;
+    const y = Number(candidate.y) || 0;
+    const width = Math.max(1, text.length * charWidth) + padding * 2;
+    const height = labelHeight + padding * 2;
+    const box = {
+      left: x - width / 2,
+      right: x + width / 2,
+      top: y - height / 2,
+      bottom: y + height / 2
+    };
+    const overlap = placed.some(
+      (other) =>
+        !(box.right < other.left || box.left > other.right || box.bottom < other.top || box.top > other.bottom)
+    );
+    if (overlap) continue;
+    placed.push(box);
+    picked.push(String(candidate.key));
+  }
+
+  return picked;
+}
+
+/**
  * 绘制整张世界地图。ctx 兼容 uni.createCanvasContext（H5 与小程序）。
  */
 export function drawWorldMap(ctx, features, options) {

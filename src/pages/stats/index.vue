@@ -76,7 +76,7 @@
               <view class="month-list">
                 <view v-for="m in monthlyDesc" :key="m.ym" class="month-row">
                   <text class="month-ym">{{ m.ym }}</text>
-                  <text class="month-detail">入库 {{ m.inBeans }} 种 {{ round(m.inGrams) }}g · 出库 {{ m.outBeans }} 种 {{ round(m.outGrams) }}g</text>
+                  <text class="month-detail"><text class="delta-in">+{{ m.inBeans }} 种 {{ round(m.inGrams) }}g</text><text class="delta-sep"> · </text><text class="delta-out">-{{ m.outBeans }} 种 {{ round(m.outGrams) }}g</text></text>
                 </view>
               </view>
             </template>
@@ -85,19 +85,20 @@
           <view class="section card">
             <view class="section-head">
               <text class="h3">各国产地</text>
-              <text class="caption">颜色越深，当前库存越多</text>
+              <text class="caption">颜色越深，累计喝过越多</text>
             </view>
 
-            <view v-if="!mapFailed" class="map-wrap">
+            <view v-if="!mapFailed" id="stats-map-wrap" class="map-wrap">
               <canvas
                 id="stats-world-map"
                 canvas-id="stats-world-map"
                 class="map-canvas"
-                aria-label="世界产地库存地图"
+                :style="{ height: canvasHeight + 'px' }"
+                aria-label="世界产地饮用地图"
               ></canvas>
               <view class="map-legend">
-                <view class="legend-item"><view class="legend-dot dot-stock"></view><text class="caption">有库存</text></view>
-                <view class="legend-item"><view class="legend-dot dot-empty"></view><text class="caption">喝过但已无库存</text></view>
+                <view class="legend-item"><view class="legend-dot dot-stock"></view><text class="caption">喝过</text></view>
+                <view class="legend-item"><view class="legend-dot dot-empty"></view><text class="caption">有豆但还没喝过</text></view>
               </view>
             </view>
 
@@ -109,7 +110,7 @@
               <view v-for="c in countriesSorted" :key="c.country" class="country-row">
                 <view class="country-dot" :style="{ backgroundColor: colorFor(c) }"></view>
                 <text class="country-name">{{ c.country }}</text>
-                <text class="country-meta">{{ c.beans }} 种 · {{ round(c.stockGrams) }}g</text>
+                <text class="country-meta">{{ c.beans }} 种 · 喝过 {{ round(c.outGrams) }}g</text>
               </view>
             </view>
           </view>
@@ -154,6 +155,7 @@ import {
   decodeCountryFeatures,
   drawWorldMap,
   featureBox,
+  pickNonOverlappingLabels,
   resolveCountryId
 } from '../../utils/topo.js';
 import {
@@ -162,9 +164,9 @@ import {
   filterRecentMonths,
   formatDateOnly,
   formatSpanDays,
-  maxStockOf,
+  maxConsumedOf,
   monthLabel,
-  sortCountriesByStock,
+  sortCountriesByConsumed,
   sortDepletedByLastOut,
   sumCountryBeans,
   sumCountryStock
@@ -176,6 +178,7 @@ const monthly = ref<StatsMonthly[]>([]);
 const countries = ref<StatsCountry[]>([]);
 const depleted = ref<StatsDepleted[]>([]);
 const mapFailed = ref(false);
+const canvasHeight = ref(170);
 
 const beanTotal = computed(() => sumCountryBeans(countries.value));
 const stockTotal = computed(() => Math.round(sumCountryStock(countries.value)));
@@ -184,7 +187,7 @@ const hasAnyData = computed(
 );
 
 const monthlyDesc = computed(() => monthly.value.slice().reverse());
-const countriesSorted = computed(() => sortCountriesByStock(countries.value));
+const countriesSorted = computed(() => sortCountriesByConsumed(countries.value));
 const chartMax = computed(() => {
   let max = 0;
   for (const m of monthly.value) {
@@ -192,9 +195,9 @@ const chartMax = computed(() => {
   }
   return max;
 });
-const maxStock = computed(() => maxStockOf(countries.value));
+const maxConsumed = computed(() => maxConsumedOf(countries.value));
 
-const colorFor = (row: StatsCountry) => countryColor(row, maxStock.value);
+const colorFor = (row: StatsCountry) => countryColor(row, maxConsumed.value);
 const round = (value: number) => Math.round(Number(value) || 0);
 
 // 国家名中文写法 -> iso id，只用一次
@@ -219,10 +222,10 @@ const getFeatures = () => {
   return featuresCache;
 };
 
-const queryCanvasRect = (): Promise<{ width: number; height: number } | null> =>
+const queryRect = (selector: string): Promise<{ width: number; height: number } | null> =>
   new Promise((resolve) => {
     const query = uni.createSelectorQuery();
-    query.select('#stats-world-map').boundingClientRect();
+    query.select(selector).boundingClientRect();
     query.exec((res: any[]) => {
       const rect = res && res[0];
       if (!rect || !rect.width || !rect.height) resolve(null);
@@ -273,11 +276,21 @@ const drawMap = async () => {
     return;
   }
 
-  const rect = await queryCanvasRect();
+  // 先按容器宽度算画布高度，保持接近真实经纬比例（经度 360° / 纬度 143°）
+  const wrap = await queryRect('#stats-map-wrap');
+  if (wrap && wrap.width > 0) {
+    const nextHeight = Math.round(Math.min(300, Math.max(150, wrap.width / 2.45)));
+    if (Math.abs(nextHeight - canvasHeight.value) > 1) {
+      canvasHeight.value = nextHeight;
+      await nextTick();
+    }
+  }
+
+  const rect = await queryRect('#stats-world-map');
   if (!rect) {
     // 画布还没渲染出来，下一帧再试一次
     await nextTick();
-    const retry = await queryCanvasRect();
+    const retry = await queryRect('#stats-world-map');
     if (!retry) {
       mapFailed.value = true;
       return;
@@ -299,10 +312,10 @@ const drawOnCanvas = (features: any[], width: number, height: number) => {
       rowById.set(String(id), { row, id: String(id) });
     }
 
-    const stockMax = maxStock.value;
+    const consumedMax = maxConsumed.value;
     const colorForId = (id: string) => {
       const hit = rowById.get(id);
-      if (hit) return countryColor(hit.row, stockMax);
+      if (hit) return countryColor(hit.row, consumedMax);
       return PALETTE.borderLight;
     };
 
@@ -313,7 +326,15 @@ const drawOnCanvas = (features: any[], width: number, height: number) => {
       colorOf: (feature: any) => colorForId(feature.id)
     });
 
-    // 小国家圆点 + 有库存国家名称
+    // 小国家圆点；标签先收集，最后统一做防重叠筛选
+    const labelCandidates: Array<{
+      key: string;
+      x: number;
+      y: number;
+      text: string;
+      priority: number;
+    }> = [];
+
     for (const [, hit] of rowById) {
       const feature = byId.get(hit.id);
       if (!feature) continue;
@@ -321,7 +342,7 @@ const drawOnCanvas = (features: any[], width: number, height: number) => {
       if (!box) continue;
 
       const tiny = box.width < 10 || box.height < 10;
-      const color = countryColor(hit.row, stockMax);
+      const color = countryColor(hit.row, consumedMax);
 
       if (tiny) {
         ctx.beginPath();
@@ -330,17 +351,31 @@ const drawOnCanvas = (features: any[], width: number, height: number) => {
         ctx.fill();
       }
 
-      if ((Number(hit.row.stockGrams) || 0) > 0) {
+      if ((Number(hit.row.outGrams) || 0) > 0) {
         const offset = LABEL_OFFSETS[hit.id] || [0, -8];
         const label = String(hit.row.country || '');
         if (label) {
-          ctx.setFontSize(10);
-          ctx.setTextAlign('center');
-          ctx.setTextBaseline('middle');
-          ctx.setFillStyle(PALETTE.text);
-          ctx.fillText(label, box.centerX + offset[0], box.centerY + offset[1]);
+          labelCandidates.push({
+            key: hit.id,
+            x: box.centerX + offset[0],
+            y: box.centerY + offset[1],
+            text: label,
+            priority: Number(hit.row.outGrams) || 0
+          });
         }
       }
+    }
+
+    const visibleLabelKeys = new Set(
+      pickNonOverlappingLabels(labelCandidates, { fontSize: 10, labelHeight: 12, padding: 2 })
+    );
+    for (const candidate of labelCandidates) {
+      if (!visibleLabelKeys.has(candidate.key)) continue;
+      ctx.setFontSize(10);
+      ctx.setTextAlign('center');
+      ctx.setTextBaseline('middle');
+      ctx.setFillStyle(PALETTE.text);
+      ctx.fillText(candidate.text, candidate.x, candidate.y);
     }
 
     ctx.draw();
@@ -561,13 +596,29 @@ onShow(() => {
   color: var(--text);
 }
 
+.delta-in {
+  color: var(--success);
+  font-variant-numeric: tabular-nums;
+}
+
+.delta-out {
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.delta-sep {
+  color: var(--text-subtle);
+}
+
 .map-wrap {
-  margin-bottom: var(--space-md);
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto var(--space-md);
 }
 
 .map-canvas {
   width: 100%;
-  height: 180px;
+  height: 170px;
   display: block;
   background: var(--bg-warm);
   border-radius: var(--radius-md);

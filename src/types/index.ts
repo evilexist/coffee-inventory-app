@@ -75,6 +75,7 @@ export interface StatsCountry {
   country: string;
   beans: number;
   stockGrams: number;
+  outGrams: number; // 累计出库（喝过）克数
 }
 
 export interface StatsDepleted {
