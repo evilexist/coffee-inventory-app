@@ -10,7 +10,7 @@
 
 ## 一、代码审查与问题盘点
 
-- 完成一次深度全量 Code Review，并产出正式文档 [CODE_REVIEW_20260503.md](file:///Users/liuzhao/Downloads/coffee-inventory-app/documents/CODE_REVIEW_20260503.md)
+- 完成一次深度全量 Code Review，并产出正式文档 [CODE_REVIEW_20260503.md](./CODE_REVIEW_20260503.md)
 - 识别出多项高优先级问题：
   - 伪事务导致库存、出入库日志、品饮记录可能部分成功
   - 删除豆子语义欺骗，存在“看似删除，实则数据关系断裂”风险
@@ -47,8 +47,8 @@
 ## 四、Schema Drift 收敛与数据库治理
 
 - 梳理 schema 漂移问题并产出文档：
-  - [SCHEMA_AUDIT_20260503.md](file:///Users/liuzhao/Downloads/coffee-inventory-app/documents/SCHEMA_AUDIT_20260503.md)
-  - [DB_SCHEMA_GOVERNANCE_20260503.md](file:///Users/liuzhao/Downloads/coffee-inventory-app/documents/DB_SCHEMA_GOVERNANCE_20260503.md)
+  - [SCHEMA_AUDIT_20260503.md](./SCHEMA_AUDIT_20260503.md)
+  - [DB_SCHEMA_GOVERNANCE_20260503.md](./DB_SCHEMA_GOVERNANCE_20260503.md)
 - 补齐数据库结构快照 [schema.sql](file:///Users/liuzhao/Downloads/coffee-inventory-app/db/schema.sql)
 - 新增/完善迁移：
   - [006_add_deleted_at_to_coffee_beans.sql](file:///Users/liuzhao/Downloads/coffee-inventory-app/db/migrations/006_add_deleted_at_to_coffee_beans.sql)
@@ -81,8 +81,8 @@
   - `npm run seed:users`
 - 更新文档：
   - [README.md](file:///Users/liuzhao/Downloads/coffee-inventory-app/README.md)
-  - [Local_Setup_Guide_20260329.md](file:///Users/liuzhao/Downloads/coffee-inventory-app/documents/Local_Setup_Guide_20260329.md)
-  - [DB_SCHEMA_GOVERNANCE_20260503.md](file:///Users/liuzhao/Downloads/coffee-inventory-app/documents/DB_SCHEMA_GOVERNANCE_20260503.md)
+  - [Local_Setup_Guide_20260329.md](../Local_Setup_Guide_20260329.md)
+  - [DB_SCHEMA_GOVERNANCE_20260503.md](./DB_SCHEMA_GOVERNANCE_20260503.md)
 - 清理 `api/db/init.ts` 内残留 seed 死代码，避免后续误用把旧逻辑复活
 
 ## 七、前端存储层伪成功问题修复

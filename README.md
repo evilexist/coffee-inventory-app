@@ -191,7 +191,7 @@ npm run test:mp-weixin
 - 出入库记录：记录列表、分页、空状态
 - 品饮记录：CRUD 操作、模态框交互
 
-详细测试报告请参考 [documents/Automated_Test_Report_20260405.md](documents/Automated_Test_Report_20260405.md)
+详细测试报告请参考 [documents/archive/Automated_Test_Report_20260405.md](documents/archive/Automated_Test_Report_20260405.md)
 
 ## 部署到 Vercel
 
