@@ -45,7 +45,7 @@
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarTitleText": "Coffee Manager",
+    "navigationBarTitleText": "咖啡盒CoffeeBox",
     "navigationBarBackgroundColor": "#FAF8F5",
     "backgroundColor": "#FAF8F5"
   },

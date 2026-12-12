@@ -49,7 +49,7 @@
     "router": {
       "mode": "history"
     },
-    "title": "咖啡盒 - coffee inventory management",
+    "title": "咖啡盒CoffeeBox",
     "optimization": {
       "prefetch": true
     }

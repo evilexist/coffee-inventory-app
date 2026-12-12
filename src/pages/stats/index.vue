@@ -4,7 +4,7 @@
       <view class="header">
         <view class="header-left">
           <text class="h1">统计</text>
-          <text class="caption header-caption">按库存、月度与产地看这批豆子</text>
+          <text class="caption header-caption">看看喝过了哪些咖啡豆</text>
         </view>
       </view>
 
