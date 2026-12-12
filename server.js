@@ -679,6 +679,124 @@ app.delete('/api/tasting', async (req, res) => {
   }
 });
 
+// ==================== 统计 API（与 api/stats.ts 保持一致） ====================
+
+async function queryStatsMonthly(userId) {
+  const result = await pool.query(
+    `SELECT
+       LEFT(il.date, 7) AS ym,
+       COUNT(*) FILTER (WHERE il.type = 'IN') AS in_cnt,
+       COUNT(*) FILTER (WHERE il.type = 'OUT') AS out_cnt,
+       COUNT(DISTINCT il.bean_id) FILTER (WHERE il.type = 'IN') AS in_beans,
+       COUNT(DISTINCT il.bean_id) FILTER (WHERE il.type = 'OUT') AS out_beans,
+       COALESCE(SUM(il.amount) FILTER (WHERE il.type = 'IN'), 0) AS in_g,
+       COALESCE(SUM(il.amount) FILTER (WHERE il.type = 'OUT'), 0) AS out_g
+     FROM inventory_logs il
+     WHERE il.user_id = $1
+     GROUP BY ym
+     ORDER BY ym`,
+    [userId]
+  );
+
+  return result.rows.map((r) => ({
+    ym: r.ym,
+    inCnt: parseInt(r.in_cnt, 10),
+    outCnt: parseInt(r.out_cnt, 10),
+    inBeans: parseInt(r.in_beans, 10),
+    outBeans: parseInt(r.out_beans, 10),
+    inGrams: Number(r.in_g),
+    outGrams: Number(r.out_g)
+  }));
+}
+
+async function queryStatsCountries(userId) {
+  const result = await pool.query(
+    `SELECT
+       COALESCE(NULLIF(cb.origin_country, ''), '未知') AS country,
+       COUNT(*) AS beans,
+       COALESCE(SUM(cb.stock), 0) AS stock_g
+     FROM coffee_beans cb
+     WHERE cb.user_id = $1 AND cb.deleted_at IS NULL
+     GROUP BY country
+     ORDER BY beans DESC, country`,
+    [userId]
+  );
+
+  return result.rows.map((r) => ({
+    country: r.country,
+    beans: parseInt(r.beans, 10),
+    stockGrams: Number(r.stock_g)
+  }));
+}
+
+async function queryStatsDepleted(userId) {
+  const result = await pool.query(
+    `SELECT
+       cb.id,
+       cb.name,
+       COALESCE(cb.origin_country, '') AS country,
+       MIN(CASE WHEN il.type = 'OUT' THEN il.date END) AS first_out,
+       MAX(CASE WHEN il.type = 'OUT' THEN il.date END) AS last_out,
+       COALESCE(SUM(il.amount) FILTER (WHERE il.type = 'OUT'), 0) AS out_g,
+       COALESCE(SUM(il.amount) FILTER (WHERE il.type = 'IN'), 0) AS in_g
+     FROM coffee_beans cb
+     LEFT JOIN inventory_logs il ON il.bean_id = cb.id AND il.user_id = cb.user_id
+     WHERE cb.user_id = $1
+       AND cb.deleted_at IS NULL
+       AND (cb.stock = 0 OR cb.stock IS NULL)
+     GROUP BY cb.id, cb.name, cb.origin_country
+     ORDER BY first_out`,
+    [userId]
+  );
+
+  return result.rows.map((r) => {
+    const first = r.first_out ? new Date(r.first_out) : null;
+    const last = r.last_out ? new Date(r.last_out) : null;
+    const spanDays = first && last
+      ? Math.max(0, Math.round((last.getTime() - first.getTime()) / 86400000))
+      : null;
+    return {
+      id: r.id,
+      name: r.name,
+      country: r.country || '',
+      firstOut: r.first_out || null,
+      lastOut: r.last_out || null,
+      spanDays,
+      outGrams: Number(r.out_g),
+      inGrams: Number(r.in_g)
+    };
+  });
+}
+
+app.get('/api/stats', async (req, res) => {
+  try {
+    const userId = await authenticate(req, res);
+    if (!userId) return;
+
+    const type = req.query.type || 'all';
+
+    if (type === 'monthly') {
+      return res.status(200).json({ success: true, data: await queryStatsMonthly(userId) });
+    }
+    if (type === 'countries') {
+      return res.status(200).json({ success: true, data: await queryStatsCountries(userId) });
+    }
+    if (type === 'depleted') {
+      return res.status(200).json({ success: true, data: await queryStatsDepleted(userId) });
+    }
+
+    const [monthly, countries, depleted] = await Promise.all([
+      queryStatsMonthly(userId),
+      queryStatsCountries(userId),
+      queryStatsDepleted(userId)
+    ]);
+    return res.status(200).json({ success: true, monthly, countries, depleted });
+  } catch (error) {
+    console.error('API Error:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 // ==================== 测试端点 ====================
 
 app.get('/api/ping', (req, res) => {

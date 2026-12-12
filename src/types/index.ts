@@ -59,3 +59,41 @@ export interface TastingRecord {
   notes?: string;
   improvement?: string;
 }
+
+// 统计接口（GET /api/stats）返回结构
+export interface StatsMonthly {
+  ym: string; // YYYY-MM
+  inCnt: number;
+  outCnt: number;
+  inBeans: number;
+  outBeans: number;
+  inGrams: number;
+  outGrams: number;
+}
+
+export interface StatsCountry {
+  country: string;
+  beans: number;
+  stockGrams: number;
+}
+
+export interface StatsDepleted {
+  id: string;
+  name: string;
+  country: string;
+  firstOut: string | null;
+  lastOut: string | null;
+  spanDays: number | null;
+  outGrams: number;
+  inGrams: number;
+}
+
+export type StatsType = 'all' | 'monthly' | 'countries' | 'depleted';
+
+// type=all 时三个数组在顶层，不在 data 里
+export interface StatsAll {
+  success: boolean;
+  monthly: StatsMonthly[];
+  countries: StatsCountry[];
+  depleted: StatsDepleted[];
+}

@@ -6,7 +6,6 @@
           <text class="h1"><image class="logo" src="/static/logo_coffee_box.png" mode="aspectFit" style="display: inline-block; width:36px; height:36px; vertical-align: middle;"></image> 咖啡盒</text>
         </view>
         <view class="header-actions">
-          <button class="btn btn-ghost" @click="openExport" aria-label="导出数据">导出</button>
           <button class="btn btn-primary" @click="goToAdd" aria-label="新增咖啡豆">新增豆子</button>
         </view>
       </view>
@@ -15,7 +14,7 @@
         <view class="overview-card card" aria-label="豆子数量概览">
           <text class="caption">🫘 豆子数量</text>
           <view class="overview-value">
-            <text class="h2" style="color: var(--primary)">{{ beans.length }}</text>
+            <text class="h2" style="color: var(--primary)">{{ beanTotal }}</text>
           </view>
         </view>
         <view class="overview-card card" aria-label="总库存克重概览">
@@ -178,9 +177,8 @@ import { ref, onMounted, computed } from 'vue';
 import { CoffeeBean, InventoryLog } from '../../types';
 import { storage, localCache } from '../../utils/storage';
 import { api } from '../../utils/api';
-import { exportDataToFile } from '../../utils/export';
 import { onShow } from '@dcloudio/uni-app';
-import { checkAuth, clearAuth } from '../../utils/auth';
+import { checkAuth } from '../../utils/auth';
 import { generateId } from '../../utils/common';
 
 const beans = ref<CoffeeBean[]>([]);
@@ -197,10 +195,28 @@ const hasMore = ref(true);
 const currentPage = ref(1);
 const PAGE_LIMIT = 20;
 
+// 概览口径与统计页对齐：豆子数用接口 total，总库存用 /api/stats 的当前库存求和；
+// 接口不可用时回退到已加载列表求和，避免概览变成 0。
+const beanTotal = ref(0);
+const stockTotal = ref<number | null>(null);
+
 const totalStock = computed(() => {
+  if (stockTotal.value !== null) return Math.max(0, Math.round(stockTotal.value));
   const total = beans.value.reduce((sum, b) => sum + (Number.isFinite(b.stock) ? b.stock : 0), 0);
   return Math.max(0, Math.round(total));
 });
+
+const refreshTotals = async () => {
+  try {
+    const countries = await api.getStats('countries');
+    if (Array.isArray(countries)) {
+      beanTotal.value = countries.reduce((sum, row) => sum + (Number(row.beans) || 0), 0);
+      stockTotal.value = countries.reduce((sum, row) => sum + (Number(row.stockGrams) || 0), 0);
+    }
+  } catch (error) {
+    console.warn('统计汇总失败，概览使用已加载列表回退:', error);
+  }
+};
 
 const loadData = async () => {
   loading.value = true;
@@ -208,14 +224,18 @@ const loadData = async () => {
     currentPage.value = 1;
     const result = await storage.getBeans(1, PAGE_LIMIT);
     beans.value = result.data;
+    beanTotal.value = result.pagination.total;
     hasMore.value = result.pagination.hasMore;
   } catch (error) {
     console.error('Failed to load beans:', error);
-    beans.value = localCache.getBeans().slice(0, PAGE_LIMIT);
-    hasMore.value = localCache.getBeans().length > PAGE_LIMIT;
+    const cached = localCache.getBeans();
+    beans.value = cached.slice(0, PAGE_LIMIT);
+    beanTotal.value = cached.length;
+    hasMore.value = cached.length > PAGE_LIMIT;
   } finally {
     loading.value = false;
   }
+  await refreshTotals();
 };
 
 const loadMoreBeans = async () => {
@@ -261,47 +281,6 @@ onShow(() => {
 const goToAdd = () => {
   uni.navigateTo({
     url: '/pages/beans/add'
-  });
-};
-
-const openExport = () => {
-  (uni as any).showActionSheet({
-    itemList: ['导出 JSON（备份）', '导出 Markdown（可阅读）', '清空本地数据', '退出登录'],
-    success: async (res: any) => {
-      if (res.tapIndex === 0) await exportDataToFile('json');
-      if (res.tapIndex === 1) await exportDataToFile('markdown');
-      if (res.tapIndex === 2) {
-        (uni as any).showModal({
-          title: '清空本地数据',
-          content: '将删除本设备上的咖啡豆、出入库与品饮记录。建议先导出备份。',
-          confirmText: '清空',
-          confirmColor: '#DD524D',
-          success: (r: any) => {
-            if (r.confirm) {
-              storage.clearAll();
-              loadData();
-              uni.showToast({ title: '已清空', icon: 'none' });
-            }
-          }
-        });
-      }
-      if (res.tapIndex === 3) {
-        (uni as any).showModal({
-          title: '退出登录',
-          content: '确定要退出登录吗？',
-          confirmText: '退出',
-          confirmColor: '#DD524D',
-          success: (r: any) => {
-            if (r.confirm) {
-              clearAuth();
-              (uni as any).reLaunch({
-                url: '/pages/login/index'
-              });
-            }
-          }
-        });
-      }
-    }
   });
 };
 

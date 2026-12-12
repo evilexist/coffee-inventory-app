@@ -1,4 +1,4 @@
-import { CoffeeBean, InventoryLog, TastingRecord } from '../types';
+import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDepleted, StatsMonthly, StatsType } from '../types';
 import { handleApiResponse, ApiError } from './error';
 
 const API_BASE = '/api';
@@ -186,5 +186,26 @@ export const api = {
       headers: getAuthHeaders(),
     });
     if (!res.ok) throw new ApiError(res.status, 'DELETE_TASTING_FAILED', 'Failed to delete tasting record');
+  },
+
+  // 统计：type=all 返回顶层三数组，其它类型返回 { success, data }
+  async getStats<T extends StatsType = 'all'>(
+    type: T = 'all' as T
+  ): Promise<
+    T extends 'all' ? StatsAll : T extends 'monthly' ? StatsMonthly[] : T extends 'countries' ? StatsCountry[] : StatsDepleted[]
+  > {
+    const res = await fetch(`${API_BASE}/stats?type=${type}`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await handleApiResponse<any>(res);
+    if (type === 'all') {
+      return {
+        success: data.success !== false,
+        monthly: data.monthly || [],
+        countries: data.countries || [],
+        depleted: data.depleted || [],
+      } as any;
+    }
+    return (data.data || []) as any;
   },
 };
