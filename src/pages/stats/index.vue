@@ -40,6 +40,14 @@
             <text class="h3">冲煮日历</text>
             <view class="calendar-nav">
               <view
+                v-if="calendarReady && !isCurrentMonth"
+                class="calendar-back"
+                :class="{ 'is-disabled': calendarLoading }"
+                :aria-disabled="calendarLoading"
+                aria-label="回到本月"
+                @click.stop="goToCurrentMonth"
+              >回到本月</view>
+              <view
                 class="calendar-arrow"
                 :class="{ 'is-disabled': !canPrev }"
                 :aria-disabled="!canPrev"
@@ -601,6 +609,11 @@ const changeCalendarMonth = (delta: number) => {
   loadCalendar(next.year, next.month);
 };
 
+const goToCurrentMonth = () => {
+  if (calendarLoading.value || !calendarReady.value || isCurrentMonth.value) return;
+  resetCalendarToCurrentMonth();
+};
+
 const reloadPage = () => {
   loadStats();
   resetCalendarToCurrentMonth();
@@ -690,11 +703,35 @@ onShow(() => {
   z-index: 1;
 }
 
+.calendar-section .section-head {
+  flex-wrap: wrap;
+  row-gap: var(--space-sm);
+}
+
 .calendar-nav {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  margin-left: auto;
   flex-shrink: 0;
+}
+
+.calendar-back {
+  padding: 4px 8px;
+  border-radius: var(--radius-full);
+  background: var(--bg-warm);
+  color: var(--primary);
+  font-size: var(--font-size-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.calendar-back.is-disabled {
+  color: var(--text-subtle);
+  opacity: 0.45;
+  cursor: default;
 }
 
 .calendar-month {
