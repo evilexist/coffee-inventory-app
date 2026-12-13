@@ -5,10 +5,82 @@
 
 import { PALETTE } from './topo.js';
 
+const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
+
 /** Date -> 'YYYY-MM'（本地时区，跟用户看到的日历一致） */
 export function toYearMonth(date) {
   const d = date instanceof Date ? date : new Date(date);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * 上海时区的今天，'YYYY-MM-DD'。
+ * 用固定 +8 偏移，不依赖设备本地时区，也不依赖小程序对 Intl timeZone 的支持。
+ */
+export function shanghaiToday(now = new Date()) {
+  const d = now instanceof Date ? now : new Date(now);
+  return new Date(d.getTime() + SHANGHAI_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** 上海时区的当前月，'YYYY-MM'。 */
+export function shanghaiMonth(now = new Date()) {
+  return shanghaiToday(now).slice(0, 7);
+}
+
+/** 月份加减，返回 { year, month }，month 为 1–12。 */
+export function shiftMonth(year, month, delta) {
+  const d = new Date(year, month - 1 + delta, 1);
+  return { year: d.getFullYear(), month: d.getMonth() + 1 };
+}
+
+/** 杯数分档：0 / 1 / 2 / 3（3 表示 3 杯及以上）。 */
+export function levelForCount(count) {
+  const n = Number(count);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (n === 1) return 1;
+  if (n === 2) return 2;
+  return 3;
+}
+
+/**
+ * 生成一个自然月的日历格子（周一开头）。
+ * dailyCounts: [{ date: 'YYYY-MM-DD', count: number }]，只包含有记录的日期。
+ * todayStr: 上海时区的今天，'YYYY-MM-DD'；用于 isToday / isFuture。
+ */
+export function buildCalendarMonth(year, month, dailyCounts, todayStr) {
+  const counts = new Map();
+  for (const row of dailyCounts || []) {
+    if (!row || !row.date) continue;
+    const count = Number(row.count) || 0;
+    if (count > 0) counts.set(String(row.date), count);
+  }
+
+  const firstDay = new Date(year, month - 1, 1);
+  const leadingBlanks = (firstDay.getDay() + 6) % 7; // 周一 = 0
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const today = todayStr || shanghaiToday();
+  const cells = [];
+
+  for (let i = 0; i < leadingBlanks; i += 1) {
+    cells.push({ placeholder: true, key: `blank-${i}` });
+  }
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const count = counts.get(date) || 0;
+    cells.push({
+      placeholder: false,
+      key: date,
+      date,
+      day,
+      count,
+      level: levelForCount(count),
+      isToday: date === today,
+      isFuture: date > today
+    });
+  }
+
+  return cells;
 }
 
 /** 最近 months 个自然月，升序，包含当月 */

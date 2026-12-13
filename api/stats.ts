@@ -111,6 +111,25 @@ async function queryDepleted(userId: string) {
   });
 }
 
+// 冲煮日历：按 Asia/Shanghai 日期分组，只返回有记录的日期
+async function queryDaily(userId: string, month: string) {
+  const rows = await sql`
+    SELECT
+      to_char((tr.date::timestamptz AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM-DD') AS d,
+      COUNT(*)::int AS cnt
+    FROM tasting_records tr
+    WHERE tr.user_id = ${userId}
+      AND to_char((tr.date::timestamptz AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM') = ${month}
+    GROUP BY d
+    ORDER BY d
+  `;
+
+  return rows.map((r: any) => ({
+    date: r.d,
+    count: Number(r.cnt) || 0
+  }));
+}
+
 // ---------- HTTP 处理 ----------
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -133,6 +152,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ success: true, data: await queryCountries(userId) });
       case 'depleted':
         return res.status(200).json({ success: true, data: await queryDepleted(userId) });
+      case 'daily': {
+        const month = String(req.query.month || '');
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+          throw new ApiError(400, 'INVALID_MONTH', 'month 必须为 YYYY-MM');
+        }
+        return res.status(200).json({ success: true, data: await queryDaily(userId, month) });
+      }
       case 'all': {
         const [monthly, countries, depleted] = await Promise.all([
           queryMonthly(userId),
@@ -142,7 +168,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ success: true, monthly, countries, depleted });
       }
       default:
-        throw new ApiError(400, 'INVALID_TYPE', 'type 仅支持 all | monthly | countries | depleted');
+        throw new ApiError(400, 'INVALID_TYPE', 'type 仅支持 all | monthly | countries | depleted | daily');
     }
   } catch (error: any) {
     console.error('Stats API Error:', error);

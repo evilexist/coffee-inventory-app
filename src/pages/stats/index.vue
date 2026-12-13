@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" @click="dismissCalendarTooltip">
     <view class="page-inner">
       <view class="header">
         <view class="header-left">
@@ -15,7 +15,7 @@
       <view v-else-if="error" class="state-card card">
         <text class="body">统计加载失败</text>
         <text class="caption state-detail">{{ error }}</text>
-        <button class="btn btn-primary state-btn" @click="loadStats" aria-label="重试加载统计">重试</button>
+        <button class="btn btn-primary state-btn" @click="reloadPage" aria-label="重试加载统计">重试</button>
       </view>
 
       <template v-else>
@@ -32,6 +32,69 @@
               <text class="h2" style="color: var(--primary)">{{ stockTotal }}</text>
               <text class="caption" style="margin-left: 6px">g</text>
             </view>
+          </view>
+        </view>
+
+        <view class="section card calendar-section">
+          <view class="section-head">
+            <text class="h3">冲煮日历</text>
+            <view class="calendar-nav">
+              <view
+                class="calendar-arrow"
+                :class="{ 'is-disabled': !canPrev }"
+                :aria-disabled="!canPrev"
+                aria-label="上个月"
+                @click.stop="changeCalendarMonth(-1)"
+              >←</view>
+              <text class="calendar-month" :class="{ 'is-loading': calendarLoading }">{{ calendarTitleText }}</text>
+              <view
+                class="calendar-arrow"
+                :class="{ 'is-disabled': !canNext }"
+                :aria-disabled="!canNext"
+                aria-label="下个月"
+                @click.stop="changeCalendarMonth(1)"
+              >→</view>
+            </view>
+          </view>
+
+          <view class="calendar-weekdays" aria-hidden="true">
+            <text v-for="w in weekdays" :key="w" class="calendar-weekday">{{ w }}</text>
+          </view>
+
+          <view v-if="calendarReady" class="calendar-grid" :class="{ 'is-loading': calendarLoading }">
+            <view
+              v-for="cell in calendarCells"
+              :key="cell.key"
+              class="calendar-cell"
+              :class="calendarCellClass(cell)"
+              :aria-label="calendarCellLabel(cell)"
+              @click.stop="selectCalendarCell(cell)"
+            >
+              <text v-if="!cell.placeholder" class="calendar-day">{{ cell.day }}</text>
+            </view>
+            <view
+              v-if="selectedCell"
+              class="calendar-tooltip"
+              :class="{
+                'is-below': tooltipBelow,
+                'is-above': !tooltipBelow,
+                'is-left': tooltipCol === 0,
+                'is-right': tooltipCol === 6
+              }"
+              :style="tooltipStyle"
+              @click.stop
+            >
+              <text>{{ tooltipText }}</text>
+              <view class="calendar-tooltip-arrow"></view>
+            </view>
+          </view>
+          <view v-else-if="calendarLoading" class="calendar-grid calendar-skeleton-grid" aria-label="冲煮日历加载中">
+            <view v-for="n in skeletonCellCount" :key="n" class="calendar-cell calendar-skeleton-cell"></view>
+          </view>
+
+          <view v-if="calendarError" class="calendar-error">
+            <text class="caption">{{ calendarError }}</text>
+            <button class="btn btn-ghost calendar-retry" @click.stop="retryCalendar" aria-label="重试加载冲煮日历">重试</button>
           </view>
         </view>
 
@@ -148,7 +211,7 @@ import { computed, nextTick, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { api } from '../../utils/api';
 import { checkAuth } from '../../utils/auth';
-import type { StatsCountry, StatsDepleted, StatsMonthly } from '../../types';
+import type { StatsCountry, StatsDaily, StatsDepleted, StatsMonthly } from '../../types';
 import worldTopo from '../../static/map/world-countries-110m.json';
 import {
   PALETTE,
@@ -160,12 +223,16 @@ import {
 } from '../../utils/topo.js';
 import {
   barPercent,
+  buildCalendarMonth,
   countryColor,
   filterRecentMonths,
   formatDateOnly,
   formatSpanDays,
   maxConsumedOf,
   monthLabel,
+  shanghaiMonth,
+  shanghaiToday,
+  shiftMonth,
   sortCountriesByConsumed,
   sortDepletedByLastOut,
   sumCountryBeans,
@@ -179,6 +246,25 @@ const countries = ref<StatsCountry[]>([]);
 const depleted = ref<StatsDepleted[]>([]);
 const mapFailed = ref(false);
 const canvasHeight = ref(170);
+
+const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+const initialYm = shanghaiMonth();
+const initialYear = Number(initialYm.slice(0, 4));
+const initialMonth = Number(initialYm.slice(5, 7));
+
+const calendarLoading = ref(false);
+const calendarReady = ref(false);
+const calendarError = ref('');
+const dailyCounts = ref<StatsDaily[]>([]);
+const viewYear = ref(0);
+const viewMonth = ref(0);
+const targetYear = ref(initialYear);
+const targetMonth = ref(initialMonth);
+const todayStr = ref(shanghaiToday());
+const currentYm = ref(initialYm);
+const selectedDate = ref('');
+
+let calendarReqSeq = 0;
 
 const beanTotal = computed(() => sumCountryBeans(countries.value));
 const stockTotal = computed(() => Math.round(sumCountryStock(countries.value)));
@@ -196,6 +282,75 @@ const chartMax = computed(() => {
   return max;
 });
 const maxConsumed = computed(() => maxConsumedOf(countries.value));
+
+const calendarTitle = computed(() =>
+  viewYear.value && viewMonth.value ? `${viewYear.value}年${viewMonth.value}月` : ''
+);
+const calendarTitleText = computed(() => {
+  if (calendarReady.value) return calendarTitle.value;
+  if (calendarError.value) return '加载失败';
+  return '加载中…';
+});
+const isCurrentMonth = computed(() => {
+  if (!viewYear.value || !viewMonth.value) return false;
+  return `${viewYear.value}-${String(viewMonth.value).padStart(2, '0')}` === currentYm.value;
+});
+const canPrev = computed(() => calendarReady.value && !calendarLoading.value && viewYear.value > 0);
+const canNext = computed(() => canPrev.value && !isCurrentMonth.value);
+const calendarCells = computed<any[]>(() => {
+  if (!viewYear.value || !viewMonth.value) return [];
+  return buildCalendarMonth(viewYear.value, viewMonth.value, dailyCounts.value, todayStr.value) as any[];
+});
+const calendarRowCount = computed(() => Math.max(1, Math.ceil(calendarCells.value.length / 7)));
+const skeletonCellCount = computed(() => {
+  if (!targetYear.value || !targetMonth.value) return 35;
+  return buildCalendarMonth(targetYear.value, targetMonth.value, [], todayStr.value).length;
+});
+const selectedIndex = computed(() =>
+  calendarCells.value.findIndex((cell: any) => !cell.placeholder && cell.date === selectedDate.value)
+);
+const selectedCell = computed(() => (selectedIndex.value >= 0 ? calendarCells.value[selectedIndex.value] : null));
+const tooltipCol = computed(() => (selectedIndex.value >= 0 ? selectedIndex.value % 7 : 0));
+const tooltipRow = computed(() => (selectedIndex.value >= 0 ? Math.floor(selectedIndex.value / 7) : 0));
+const tooltipBelow = computed(() => tooltipRow.value === 0);
+const tooltipText = computed(() =>
+  selectedCell.value ? `${viewMonth.value}月${selectedCell.value.day}日 · ${selectedCell.value.count}杯` : ''
+);
+const tooltipStyle = computed<Record<string, string>>(() => {
+  if (!selectedCell.value) return {};
+  const rows = calendarRowCount.value;
+  const top = tooltipBelow.value ? ((tooltipRow.value + 1) / rows) * 100 : (tooltipRow.value / rows) * 100;
+  const style: Record<string, string> = { top: `${top}%` };
+  const isEdge = tooltipCol.value === 0 || tooltipCol.value === 6;
+
+  if (tooltipCol.value === 0) style.left = '0';
+  else if (tooltipCol.value === 6) style.right = '0';
+  else style.left = `${((tooltipCol.value + 0.5) / 7) * 100}%`;
+
+  if (tooltipBelow.value) {
+    style.transform = isEdge ? 'translateY(8px)' : 'translate(-50%, 8px)';
+  } else {
+    style.transform = isEdge ? 'translateY(calc(-100% - 8px))' : 'translate(-50%, calc(-100% - 8px))';
+  }
+  return style;
+});
+
+const calendarCellClass = (cell: any) => {
+  if (cell.placeholder) return ['is-placeholder'];
+  return [
+    `level-${cell.level}`,
+    {
+      'is-today': cell.isToday,
+      'is-future': cell.isFuture,
+      'is-selected': cell.date === selectedDate.value
+    }
+  ];
+};
+const calendarCellLabel = (cell: any) => {
+  if (cell.placeholder) return '';
+  const suffix = cell.isFuture ? '，未来' : cell.isToday ? '，今天' : '';
+  return `${viewMonth.value}月${cell.day}日，${cell.count}杯${suffix}`;
+};
 
 const colorFor = (row: StatsCountry) => countryColor(row, maxConsumed.value);
 const round = (value: number) => Math.round(Number(value) || 0);
@@ -385,6 +540,72 @@ const drawOnCanvas = (features: any[], width: number, height: number) => {
   }
 };
 
+const dismissCalendarTooltip = () => {
+  selectedDate.value = '';
+};
+
+const selectCalendarCell = (cell: any) => {
+  if (!cell || cell.placeholder || cell.isFuture || calendarLoading.value) {
+    dismissCalendarTooltip();
+    return;
+  }
+  selectedDate.value = selectedDate.value === cell.date ? '' : cell.date;
+};
+
+const loadCalendar = async (year: number, month: number) => {
+  const reqId = ++calendarReqSeq;
+  calendarLoading.value = true;
+  calendarError.value = '';
+  selectedDate.value = '';
+  targetYear.value = year;
+  targetMonth.value = month;
+
+  try {
+    const ym = `${year}-${String(month).padStart(2, '0')}`;
+    const rows = await api.getStatsDaily(ym);
+    if (reqId !== calendarReqSeq) return;
+
+    dailyCounts.value = Array.isArray(rows) ? rows : [];
+    todayStr.value = shanghaiToday();
+    currentYm.value = shanghaiMonth();
+    viewYear.value = year;
+    viewMonth.value = month;
+    calendarReady.value = true;
+  } catch (e: any) {
+    if (reqId !== calendarReqSeq) return;
+    console.error('冲煮日历加载失败:', e);
+    calendarError.value = '日历加载失败，请重试';
+  } finally {
+    if (reqId === calendarReqSeq) calendarLoading.value = false;
+  }
+};
+
+const retryCalendar = () => {
+  const [fallbackYear, fallbackMonth] = currentYm.value.split('-').map(Number);
+  loadCalendar(targetYear.value || fallbackYear, targetMonth.value || fallbackMonth);
+};
+
+const resetCalendarToCurrentMonth = () => {
+  const ym = shanghaiMonth();
+  currentYm.value = ym;
+  todayStr.value = shanghaiToday();
+  const year = Number(ym.slice(0, 4));
+  const month = Number(ym.slice(5, 7));
+  loadCalendar(year, month);
+};
+
+const changeCalendarMonth = (delta: number) => {
+  if (calendarLoading.value || !calendarReady.value) return;
+  if (delta > 0 && isCurrentMonth.value) return;
+  const next = shiftMonth(viewYear.value, viewMonth.value, delta);
+  loadCalendar(next.year, next.month);
+};
+
+const reloadPage = () => {
+  loadStats();
+  resetCalendarToCurrentMonth();
+};
+
 const loadStats = async () => {
   loading.value = true;
   error.value = '';
@@ -409,6 +630,7 @@ const loadStats = async () => {
 onShow(() => {
   if (!checkAuth()) return;
   loadStats();
+  resetCalendarToCurrentMonth();
 });
 </script>
 
@@ -461,6 +683,202 @@ onShow(() => {
   display: flex;
   align-items: baseline;
   margin-top: var(--space-sm);
+}
+
+.calendar-section {
+  position: relative;
+  z-index: 1;
+}
+
+.calendar-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.calendar-month {
+  min-width: 78px;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-month.is-loading {
+  color: var(--text-subtle);
+}
+
+.calendar-arrow {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+  background: var(--bg-warm);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.calendar-arrow.is-disabled {
+  color: var(--text-subtle);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.calendar-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.calendar-weekday {
+  flex: 0 0 calc((100% - 24px) / 7);
+  text-align: center;
+  font-size: var(--font-size-xs);
+  color: var(--text-subtle);
+}
+
+.calendar-grid {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.calendar-grid.is-loading {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.calendar-cell {
+  flex: 0 0 calc((100% - 24px) / 7);
+  height: 36px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.calendar-cell.is-placeholder {
+  background: transparent;
+  cursor: default;
+}
+
+.calendar-cell.level-0 {
+  background: var(--border-light);
+  color: var(--text-subtle);
+}
+
+.calendar-cell.level-1 {
+  background: var(--accent);
+  color: var(--text);
+}
+
+.calendar-cell.level-2 {
+  background: var(--primary-light);
+  color: #fff;
+}
+
+.calendar-cell.level-3 {
+  background: var(--primary-dark);
+  color: #fff;
+}
+
+.calendar-cell.is-future {
+  background: var(--bg-warm);
+  color: var(--text-subtle);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.calendar-cell.is-today {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.calendar-cell.is-selected {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.calendar-skeleton-cell {
+  background: var(--border-light);
+  opacity: 0.65;
+  cursor: default;
+}
+
+.calendar-tooltip {
+  position: absolute;
+  z-index: 20;
+  width: 140px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--text);
+  color: #fff;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+}
+
+.calendar-tooltip-arrow {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.calendar-tooltip.is-below .calendar-tooltip-arrow {
+  top: -5px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 5px solid var(--text);
+}
+
+.calendar-tooltip:not(.is-below) .calendar-tooltip-arrow {
+  bottom: -5px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 5px solid var(--text);
+}
+
+.calendar-tooltip .calendar-tooltip-arrow {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.calendar-tooltip.is-left .calendar-tooltip-arrow {
+  left: 20px;
+  transform: none;
+}
+
+.calendar-tooltip.is-right .calendar-tooltip-arrow {
+  left: auto;
+  right: 20px;
+  transform: none;
+}
+
+.calendar-error {
+  margin-top: var(--space-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.calendar-retry {
+  width: auto;
+  flex-shrink: 0;
 }
 
 .section {

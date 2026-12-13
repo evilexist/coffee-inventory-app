@@ -89,6 +89,11 @@ export interface StatsDepleted {
   inGrams: number;
 }
 
+export interface StatsDaily {
+  date: string; // YYYY-MM-DD（Asia/Shanghai）
+  count: number;
+}
+
 export type StatsType = 'all' | 'monthly' | 'countries' | 'depleted';
 
 // type=all 时三个数组在顶层，不在 data 里

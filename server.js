@@ -786,12 +786,38 @@ async function queryStatsDepleted(userId) {
   });
 }
 
+async function queryStatsDaily(userId, month) {
+  const result = await pool.query(
+    `SELECT
+       to_char((tr.date::timestamptz AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM-DD') AS d,
+       COUNT(*)::int AS cnt
+     FROM tasting_records tr
+     WHERE tr.user_id = $1
+       AND to_char((tr.date::timestamptz AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM') = $2
+     GROUP BY d
+     ORDER BY d`,
+    [userId, month]
+  );
+
+  return result.rows.map((r) => ({
+    date: r.d,
+    count: Number(r.cnt) || 0
+  }));
+}
+
 app.get('/api/stats', async (req, res) => {
   try {
     const userId = await authenticate(req, res);
     if (!userId) return;
 
     const type = req.query.type || 'all';
+    const validTypes = ['all', 'monthly', 'countries', 'depleted', 'daily'];
+    if (!validTypes.includes(type)) {
+      return res.status(400).json({
+        error: 'type 仅支持 all | monthly | countries | depleted | daily',
+        error_code: 'INVALID_TYPE'
+      });
+    }
 
     if (type === 'monthly') {
       return res.status(200).json({ success: true, data: await queryStatsMonthly(userId) });
@@ -801,6 +827,16 @@ app.get('/api/stats', async (req, res) => {
     }
     if (type === 'depleted') {
       return res.status(200).json({ success: true, data: await queryStatsDepleted(userId) });
+    }
+    if (type === 'daily') {
+      const month = String(req.query.month || '');
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+        return res.status(400).json({
+          error: 'month 必须为 YYYY-MM',
+          error_code: 'INVALID_MONTH'
+        });
+      }
+      return res.status(200).json({ success: true, data: await queryStatsDaily(userId, month) });
     }
 
     const [monthly, countries, depleted] = await Promise.all([

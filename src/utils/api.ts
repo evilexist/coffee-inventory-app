@@ -1,4 +1,4 @@
-import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDepleted, StatsMonthly, StatsType } from '../types';
+import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDaily, StatsDepleted, StatsMonthly, StatsType } from '../types';
 import { handleApiResponse, ApiError } from './error';
 
 const API_BASE = '/api';
@@ -207,5 +207,14 @@ export const api = {
       } as any;
     }
     return (data.data || []) as any;
+  },
+
+  // 冲煮日历：按自然月返回每天有品饮记录的杯数
+  async getStatsDaily(month: string): Promise<StatsDaily[]> {
+    const res = await fetch(`${API_BASE}/stats?type=daily&month=${encodeURIComponent(month)}`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await handleApiResponse<{ success?: boolean; data?: StatsDaily[] }>(res);
+    return Array.isArray(data.data) ? data.data : [];
   },
 };
