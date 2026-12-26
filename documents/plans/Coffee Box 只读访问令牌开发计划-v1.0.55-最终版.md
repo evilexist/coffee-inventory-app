@@ -301,7 +301,7 @@ api/db/init.ts 和 server.js 的校验清单加入 api_tokens 表及其列（含
   - 令牌管理隔离：带令牌访问 `GET/POST/DELETE /api/auth/tokens` 与 `/api/auth/verify-token` 均 403 `TOKEN_NOT_ALLOWED`（伪造 `cb_ro_` 令牌同样 403）；`/api/stats` 契约矩阵全部符合：有效 JWT 非 GET 405、无 Authorization 405、无效 JWT 405、有效令牌非 GET 403 `READ_ONLY_TOKEN`、无效令牌非 GET 401。
   - 最近使用：使用后 `last_used_at` 已更新（await 生效，与数据库一致）；一小时内再次使用保持不变（数据库 `NOW()` 节流）；更新失败不影响鉴权由接口测试覆盖。
   - 上限与吊销：`guest` 连续创建 20 个有效令牌成功，第 21 个返回 409 `TOKEN_LIMIT_REACHED`；吊销 1 个后可再创建补位；`riku` 删除 `guest` 令牌返回 404 且 `guest` 令牌仍可用；吊销返回 200，重复吊销返回 200 且 `revoked_at` 不变；已吊销令牌 GET 与非 GET 均 401；已吊销记录保留在列表且 `expires_at: null`、`last_used_at` 保留。
-  - 清理：验收产生的测试令牌全部吊销（`riku` 共 4 条 / 有效 0，`guest` 共 21 条 / 有效 0，`testtest` 0 条；生产库 `api_tokens` 共 25 行均为验收记录且 `revoked_at` 非空，当前无有效令牌残留）。
+  - 清理：验收产生的测试令牌全部吊销（`riku` 共 4 条 / 有效 0，`guest` 共 21 条 / 有效 0，`testtest` 0 条；验收时点生产库无有效令牌残留）。后续处理（2026-12-26 主人拍板）：`riku` 的 4 条已吊销 `Vers` 验收记录已从生产库物理删除（事务内按「已吊销 + 前缀与验收记录一致」核对后删除）；`guest` 的 21 条已吊销记录按设计保留；验收后主人创建、发给 Agent 在用的令牌（前缀 `cb_ro_3fyhdg`）不受影响。清理后生产库 `api_tokens` 为 `riku` 1 条有效、`guest` 21 条已吊销。
   - 数据库核对：生产库 `api_tokens` 为 9 列、`expires_at` 可空；仅存 64 位 SHA-256 十六进制哈希与前 12 字符前缀，所有行均不含已知明文令牌；`Vers`（前缀 `cb_ro_KrDtT9`）的 `token_hash` 与明文一致；未修改生产库 `expires_at` 做人工过期验证，过期判断由单测/接口测试覆盖（`NULL` 永不过期、未来时间有效、过去或等于当前时间返回 401）。
 - 线上浏览器（Chrome，登录 `riku`）验收：
   - 「我的」页显示「访问 → 令牌管理」；icon-info 可点区域 44×44，点击显示说明 tooltip 且不跳转，点空白关闭；点击进入令牌管理页；页面底部显示 `Coffee Box v1.0.55`。
