@@ -41,6 +41,12 @@
       "style": {
         "navigationStyle": "custom"
       }
+    },
+    {
+      "path": "pages/profile/tokens",
+      "style": {
+        "navigationBarTitleText": "令牌管理"
+      }
     }
   ],
   "globalStyle": {

@@ -321,7 +321,7 @@ async function deleteBean(req: VercelRequest, res: VercelResponse, userId: strin
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return; // authenticate已设置响应
 
     await ensureBusinessSchemaReady();

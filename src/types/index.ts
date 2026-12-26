@@ -103,3 +103,21 @@ export interface StatsAll {
   countries: StatsCountry[];
   depleted: StatsDepleted[];
 }
+
+// 只读访问令牌（Auth Token）
+export type ApiTokenStatus = 'active' | 'expired' | 'revoked';
+
+export interface ApiToken {
+  id: string;
+  name: string;
+  token_prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface CreatedApiToken extends ApiToken {
+  /** 明文令牌，仅在创建成功响应中出现一次 */
+  token: string;
+}

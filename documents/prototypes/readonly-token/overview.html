@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Coffee Box 只读访问令牌 · 前端原型总览</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    html, body {
+      background: #F1EBE2;
+    }
+    body {
+      margin: 0;
+    }
+    .board {
+      width: 1460px;
+      padding: 44px 52px 40px;
+      background:
+        radial-gradient(circle at 8% 0%, rgba(212, 165, 116, 0.2), transparent 34%),
+        radial-gradient(circle at 96% 10%, rgba(139, 90, 43, 0.1), transparent 30%),
+        #F3EDE5;
+    }
+    .board-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 32px;
+    }
+    .board-kicker {
+      margin: 0 0 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1.6px;
+      color: var(--primary);
+    }
+    .board-title {
+      margin: 0;
+      font-size: 30px;
+      line-height: 1.25;
+      letter-spacing: -0.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .board-subtitle {
+      margin: 9px 0 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .scope-badge {
+      margin-top: 4px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(139, 90, 43, 0.1);
+      border: 1px solid rgba(139, 90, 43, 0.16);
+      color: var(--primary-dark);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .screens-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 246px);
+      gap: 24px;
+      align-items: start;
+      margin-top: 28px;
+    }
+    .proto-col {
+      min-width: 0;
+    }
+    .proto-head {
+      min-height: 48px;
+      margin-bottom: 10px;
+    }
+    .proto-index {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--primary-light);
+      letter-spacing: 1px;
+    }
+    .proto-name {
+      margin-top: 3px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.35;
+    }
+    .device {
+      width: 246px;
+      padding: 7px;
+      border-radius: 30px;
+      background: #2C2520;
+      box-shadow: 0 14px 34px rgba(61, 50, 41, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+    .device img {
+      display: block;
+      width: 230px;
+      height: auto;
+      border-radius: 23px;
+    }
+    .proto-note {
+      margin: 12px 2px 0;
+      font-size: 11.5px;
+      line-height: 1.75;
+      color: var(--text-muted);
+    }
+    .proto-note strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+    .spec-bar {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      margin-top: 26px;
+      padding: 15px 18px;
+      border-radius: 14px;
+      background: rgba(255, 253, 249, 0.74);
+      border: 1px solid rgba(139, 90, 43, 0.12);
+    }
+    .spec-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .spec-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+    .spec-item .badge {
+      height: 22px;
+      font-size: 10.5px;
+    }
+    .spec-divider {
+      width: 1px;
+      height: 24px;
+      background: rgba(139, 90, 43, 0.14);
+    }
+  </style>
+</head>
+<body>
+  <div class="board">
+    <div class="board-head">
+      <div>
+        <p class="board-kicker">COFFEE BOX · V1.0.55</p>
+        <h1 class="board-title">只读访问令牌 · 前端原型总览</h1>
+        <p class="board-subtitle">手机端 H5 · 「我的 → 令牌管理」入口、说明气泡、令牌管理页、创建成功弹层、吊销确认</p>
+      </div>
+      <div class="scope-badge">范围：令牌管理 + 说明 + 连接指令</div>
+    </div>
+
+    <div class="screens-grid">
+      <div class="proto-col">
+        <div class="proto-head">
+          <div class="proto-index">01 / PROFILE</div>
+          <div class="proto-name">我的 · 令牌管理入口</div>
+        </div>
+        <div class="device"><img src="01-profile-entry.png" alt="我的页面令牌管理入口"></div>
+        <p class="proto-note">新增「访问」分组与「令牌管理」行；行右侧增加 <strong>icon-info</strong>，点击/轻触显示说明，不触发页面跳转。图标可点击区域 <strong>44×44px</strong>。</p>
+      </div>
+
+      <div class="proto-col">
+        <div class="proto-head">
+          <div class="proto-index">02 / TOOLTIP</div>
+          <div class="proto-name">我的 · 说明气泡展开</div>
+        </div>
+        <div class="device"><img src="02-profile-info.png" alt="令牌管理说明气泡"></div>
+        <p class="proto-note">说明由点击/轻触 <strong>icon-info</strong> 触发，不依赖 hover；点击空白或离开页面关闭。强调令牌用于给 AI Agents 连接并查看数据，且不能修改数据。</p>
+      </div>
+
+      <div class="proto-col">
+        <div class="proto-head">
+          <div class="proto-index">03 / TOKEN MANAGER</div>
+          <div class="proto-name">令牌管理页</div>
+        </div>
+        <div class="device"><img src="03-token-manager.png" alt="令牌管理页"></div>
+        <p class="proto-note">顶部完整说明 + 创建区 + 令牌列表。默认创建 <strong>永不过期</strong>；列表展示名称、前缀、创建/最近使用/有效期与状态。有效令牌带「吊销」，吊销记录保留并显示「已吊销」。</p>
+      </div>
+
+      <div class="proto-col">
+        <div class="proto-head">
+          <div class="proto-index">04 / CREATED</div>
+          <div class="proto-name">创建成功弹层</div>
+        </div>
+        <div class="device"><img src="04-create-success.png" alt="创建成功弹层"></div>
+        <p class="proto-note">明文令牌<strong>只显示一次</strong>，关闭后不可再查看。提供「复制令牌」和「复制给 Agent 的连接指令」；提示词由 API 地址、明文令牌及 4 个只读 GET 接口生成，并提示不得回显令牌。</p>
+      </div>
+
+      <div class="proto-col">
+        <div class="proto-head">
+          <div class="proto-index">05 / REVOKE</div>
+          <div class="proto-name">吊销令牌确认</div>
+        </div>
+        <div class="device"><img src="05-revoke-confirm.png" alt="吊销令牌确认弹层"></div>
+        <p class="proto-note">点击「吊销」先弹出确认；确认后调用 DELETE，令牌立即失效且无法恢复，记录仍保留在列表中。取消则回到列表，不改变状态。</p>
+      </div>
+    </div>
+
+    <div class="spec-bar">
+      <div class="spec-title">状态与组件约定</div>
+      <div class="spec-item"><span class="badge badge--active">有效</span> 未吊销且未过期</div>
+      <div class="spec-item"><span class="badge badge--revoked">已吊销</span> 立即失效，记录保留</div>
+      <div class="spec-item"><span class="badge badge--expired">已过期</span> 预留字段展示</div>
+      <div class="spec-divider"></div>
+      <div class="spec-item">状态优先级：已吊销 &gt; 已过期 &gt; 有效</div>
+      <div class="spec-divider"></div>
+      <div class="spec-item">当前前端不提供有效期设置，创建即 <strong>expires_at = NULL</strong></div>
+    </div>
+  </div>
+</body>
+</html>

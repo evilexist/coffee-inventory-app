@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" @click="closeTokenInfo">
     <view class="page-inner">
       <view class="identity card">
         <image class="avatar" src="/static/default-avatar.png" mode="aspectFit" aria-label="默认头像"></image>
@@ -36,6 +36,36 @@
         </view>
       </view>
 
+      <text class="group-title group-title--access">访问</text>
+      <view class="card menu">
+        <view
+          class="menu-row menu-row--access"
+          role="button"
+          aria-label="令牌管理"
+          @click="goTokens"
+        >
+          <text class="menu-icon">🔑</text>
+          <text class="menu-label">令牌管理</text>
+          <view
+            class="info-wrap"
+            :class="{ 'is-open': showTokenInfo }"
+            role="button"
+            aria-label="令牌说明"
+            :aria-expanded="showTokenInfo ? 'true' : 'false'"
+            @click.stop="toggleTokenInfo"
+          >
+            <view class="info-icon">
+              <text class="info-icon-text">i</text>
+            </view>
+            <view v-if="showTokenInfo" class="info-tooltip" role="tooltip" @click.stop>
+              <text class="info-tooltip-text">令牌用于让 AI Agents 连接 Coffee Box，只读查看你的咖啡豆、库存、品饮记录和统计数据，无需打开网页或提供账号密码。令牌不能修改数据，请妥善保管。</text>
+              <view class="info-tooltip-arrow"></view>
+            </view>
+          </view>
+          <text class="menu-arrow">›</text>
+        </view>
+      </view>
+
       <button class="btn logout-btn" @click="onLogout" aria-label="退出登录">退出登录</button>
 
       <text class="version caption">Coffee Box v{{ version }}</text>
@@ -45,7 +75,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onHide, onShow, onUnload } from '@dcloudio/uni-app';
 import { checkAuth, clearAuth, getCurrentUser } from '../../utils/auth';
 import { exportDataToFile } from '../../utils/export';
 import pkg from '../../../package.json';
@@ -55,6 +85,7 @@ type AuthUser = { id: string; username: string; display_name: string };
 const version = ref(pkg.version);
 const user = ref<AuthUser | null>(null);
 const exporting = ref(false);
+const showTokenInfo = ref(false);
 
 const displayName = computed(() => {
   const name = (user.value?.display_name || '').trim();
@@ -78,6 +109,27 @@ onShow(() => {
   if (!checkAuth()) return;
   refreshUser();
 });
+
+onHide(() => {
+  showTokenInfo.value = false;
+});
+
+onUnload(() => {
+  showTokenInfo.value = false;
+});
+
+const toggleTokenInfo = () => {
+  showTokenInfo.value = !showTokenInfo.value;
+};
+
+const closeTokenInfo = () => {
+  showTokenInfo.value = false;
+};
+
+const goTokens = () => {
+  showTokenInfo.value = false;
+  (uni as any).navigateTo({ url: '/pages/profile/tokens' });
+};
 
 const runExport = async (format: 'json' | 'markdown') => {
   exporting.value = true;
@@ -172,6 +224,10 @@ const onLogout = () => {
   font-weight: 600;
 }
 
+.group-title--access {
+  margin-top: 0;
+}
+
 .menu {
   padding: 0 var(--space-lg);
   margin-bottom: var(--space-xl);
@@ -205,6 +261,81 @@ const onLogout = () => {
 .menu-arrow {
   color: var(--text-subtle);
   font-size: var(--font-size-lg);
+  flex-shrink: 0;
+}
+
+.menu-row--access {
+  position: relative;
+}
+
+.info-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.info-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.6px solid var(--text-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-subtle);
+  box-sizing: border-box;
+}
+
+.info-wrap.is-open .info-icon {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--bg-warm);
+}
+
+.info-icon-text {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.info-tooltip {
+  position: absolute;
+  top: 48px;
+  right: -34px;
+  width: 300px;
+  max-width: calc(100vw - 44px);
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #FFFDF9;
+  border: 1px solid rgba(139, 90, 43, 0.16);
+  box-shadow: 0 10px 28px rgba(139, 90, 43, 0.18);
+  z-index: 40;
+  box-sizing: border-box;
+}
+
+.info-tooltip-text {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--text-muted);
+}
+
+.info-tooltip-arrow {
+  position: absolute;
+  top: -6px;
+  right: 50px;
+  width: 12px;
+  height: 12px;
+  background: #FFFDF9;
+  border-left: 1px solid rgba(139, 90, 43, 0.16);
+  border-top: 1px solid rgba(139, 90, 43, 0.16);
+  transform: rotate(45deg);
 }
 
 .menu-divider {

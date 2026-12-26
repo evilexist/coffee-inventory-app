@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const { Pool } = require('pg');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env.local') });
@@ -33,7 +34,11 @@ const SESSION_EXPIRES_IN = '1d';
 // 业务表结构以 db/migrations 与 db/schema.sql 为准；本地服务器只做校验，不再偷偷建表。
 
 const AUTH_SCHEMA = {
-  users: ['id', 'username', 'password_hash', 'display_name', 'is_active', 'created_at', 'last_login']
+  users: ['id', 'username', 'password_hash', 'display_name', 'is_active', 'created_at', 'last_login'],
+  api_tokens: [
+    'id', 'user_id', 'name', 'token_hash', 'token_prefix',
+    'created_at', 'last_used_at', 'expires_at', 'revoked_at'
+  ]
 };
 
 const BUSINESS_SCHEMA = {
@@ -49,6 +54,30 @@ const BUSINESS_SCHEMA = {
     'improvement', 'created_at'
   ]
 };
+
+const MIGRATION_007 = 'db/migrations/007_reconcile_current_schema.sql';
+const MIGRATION_009 = 'db/migrations/009_add_initial_weight_to_coffee_beans.sql';
+const MIGRATION_010 = 'db/migrations/010_create_api_tokens.sql';
+
+function getMigrationFilesForMissing(missing) {
+  const files = new Set();
+  for (const item of missing) {
+    if (item.table === 'api_tokens') {
+      files.add(MIGRATION_010);
+      continue;
+    }
+    if (item.table === 'coffee_beans' && item.columns.includes('initial_weight')) {
+      const otherMissing = item.columns.filter((column) => column !== 'initial_weight');
+      if (otherMissing.length > 0) {
+        files.add(MIGRATION_007);
+      }
+      files.add(MIGRATION_009);
+      continue;
+    }
+    files.add(MIGRATION_007);
+  }
+  return Array.from(files);
+}
 
 const schemaValidationState = {
   auth: false,
@@ -72,19 +101,21 @@ async function ensureSchemaReady(requiredSchema, cacheKey) {
       return;
     }
 
-    const missingByTable = [];
+    const missing = [];
 
     for (const [tableName, requiredColumns] of Object.entries(requiredSchema)) {
       const existingColumns = await getTableColumns(tableName);
       const missingColumns = requiredColumns.filter((column) => !existingColumns.has(column));
       if (missingColumns.length > 0) {
-        missingByTable.push(`${tableName}: ${missingColumns.join(', ')}`);
+        missing.push({ table: tableName, columns: missingColumns });
       }
     }
 
-    if (missingByTable.length > 0) {
+    if (missing.length > 0) {
+      const migrationFiles = getMigrationFilesForMissing(missing);
+      const display = missing.map((item) => `${item.table}: ${item.columns.join(', ')}`).join(' | ');
       throw new Error(
-        `数据库结构不完整，请先执行 db/migrations/007_reconcile_current_schema.sql。缺失项: ${missingByTable.join(' | ')}`
+        `数据库结构不完整，请先执行 ${migrationFiles.join('、')}。缺失项: ${display}`
       );
     }
 
@@ -112,7 +143,48 @@ async function ensureApplicationSchemaReady() {
 
 // ==================== 认证中间件 ====================
 
-async function authenticate(req, res) {
+async function authenticateReadOnlyToken(token, req, res) {
+  const tokenHash = crypto.createHash('sha256').update(token, 'utf8').digest('hex');
+  const rows = await pool.query(
+    `SELECT t.id AS token_id, t.user_id, u.is_active
+     FROM api_tokens t
+     JOIN users u ON u.id = t.user_id
+     WHERE t.token_hash = $1
+       AND t.revoked_at IS NULL
+       AND (t.expires_at IS NULL OR t.expires_at > NOW())
+     LIMIT 1`,
+    [tokenHash]
+  );
+
+  if (rows.rows.length === 0 || !rows.rows[0].is_active) {
+    res.status(401).json({ error: '无效的认证令牌' });
+    return null;
+  }
+
+  if (req.method !== 'GET') {
+    res.status(403).json({
+      error: '只读令牌仅允许 GET 请求',
+      error_code: 'READ_ONLY_TOKEN'
+    });
+    return null;
+  }
+
+  try {
+    await pool.query(
+      `UPDATE api_tokens
+       SET last_used_at = NOW()
+       WHERE id = $1
+         AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL '1 hour')`,
+      [rows.rows[0].token_id]
+    );
+  } catch (updateError) {
+    console.error('更新令牌最近使用时间失败:', updateError);
+  }
+
+  return rows.rows[0].user_id;
+}
+
+async function authenticate(req, res, options = {}) {
   try {
     await ensureAuthSchemaReady();
 
@@ -124,6 +196,17 @@ async function authenticate(req, res) {
     }
 
     const token = authHeader.substring(7);
+
+    if (token.startsWith('cb_ro_')) {
+      if (!options.allowReadOnlyToken) {
+        res.status(403).json({
+          error: '只读令牌不能访问该接口',
+          error_code: 'TOKEN_NOT_ALLOWED'
+        });
+        return null;
+      }
+      return await authenticateReadOnlyToken(token, req, res);
+    }
 
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
@@ -235,6 +318,7 @@ async function performLogin(req, res) {
 
 // 验证token API
 app.get('/api/verify', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -242,6 +326,13 @@ app.get('/api/verify', async (req, res) => {
     }
 
     const token = authHeader.substring(7);
+
+    if (token.startsWith('cb_ro_')) {
+      return res.status(403).json({
+        error: '只读令牌不能访问该接口',
+        error_code: 'TOKEN_NOT_ALLOWED'
+      });
+    }
 
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
@@ -300,7 +391,7 @@ function mapBeanFields(body) {
 
 app.get('/api/beans', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const beans = await pool.query(
@@ -317,7 +408,7 @@ app.get('/api/beans', async (req, res) => {
 
 app.post('/api/beans', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const fields = mapBeanFields(req.body);
@@ -354,7 +445,7 @@ app.post('/api/beans', async (req, res) => {
 
 app.put('/api/beans', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const { id } = req.query;
@@ -418,7 +509,7 @@ app.put('/api/beans', async (req, res) => {
 
 app.delete('/api/beans', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const { id } = req.query;
@@ -452,7 +543,7 @@ function mapInventoryFields(body) {
 
 app.get('/api/inventory', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const { beanId } = req.query;
@@ -483,7 +574,7 @@ app.get('/api/inventory', async (req, res) => {
 
 app.post('/api/inventory', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const fields = mapInventoryFields(req.body);
@@ -513,7 +604,7 @@ app.post('/api/inventory', async (req, res) => {
 
 app.delete('/api/inventory', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const { id } = req.query;
@@ -554,7 +645,7 @@ function mapTastingFields(body) {
 
 app.get('/api/tasting', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const { beanId } = req.query;
@@ -587,7 +678,7 @@ app.get('/api/tasting', async (req, res) => {
 
 app.post('/api/tasting', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const fields = mapTastingFields(req.body);
@@ -620,7 +711,7 @@ app.post('/api/tasting', async (req, res) => {
 
 app.put('/api/tasting', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const { id } = req.query;
@@ -663,7 +754,7 @@ app.put('/api/tasting', async (req, res) => {
 
 app.delete('/api/tasting', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const { id } = req.query;
@@ -807,7 +898,7 @@ async function queryStatsDaily(userId, month) {
 
 app.get('/api/stats', async (req, res) => {
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return;
 
     const type = req.query.type || 'all';
@@ -866,47 +957,6 @@ app.get('/api/ping', (req, res) => {
     success: true,
     message: 'pong',
     timestamp: new Date().toISOString()
-  });
-});
-
-app.get('/api/simple-test', (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-
-  return res.status(200).json({
-    success: true,
-    message: 'API测试成功 - 简化版本',
-    method: req.method,
-    timestamp: new Date().toISOString(),
-    environment: process.env.NODE_ENV || 'development',
-    hasDatabase: !!process.env.DATABASE_URL,
-    hasUsersConfig: !!process.env.USERS_CONFIG,
-    hasJwtSecret: !!process.env.JWT_SECRET,
-    url: req.url,
-    query: req.query
-  });
-});
-
-app.get('/api/test', (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-
-  return res.status(200).json({
-    success: true,
-    message: 'API测试成功',
-    method: req.method,
-    timestamp: new Date().toISOString(),
-    environment: process.env.NODE_ENV || 'development'
   });
 });
 

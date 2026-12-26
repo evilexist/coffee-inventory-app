@@ -1,0 +1,316 @@
+import { createHash } from 'crypto';
+
+export interface FakeUser {
+  id: string;
+  username: string;
+  display_name?: string;
+  is_active: boolean;
+}
+
+export interface FakeToken {
+  id: string;
+  user_id: string;
+  name: string;
+  token_hash: string;
+  token_prefix: string;
+  created_at: Date;
+  last_used_at: Date | null;
+  expires_at: Date | null;
+  revoked_at: Date | null;
+}
+
+export interface FakeBean {
+  id: string;
+  user_id: string;
+  name: string;
+  stock: number;
+  deleted_at: Date | null;
+  created_at: Date;
+}
+
+export function hashToken(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+function buildQuery(strings: TemplateStringsArray, values: any[]): string {
+  let text = '';
+  strings.forEach((part, index) => {
+    text += part;
+    if (index < values.length) text += ' ? ';
+  });
+  return text.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function snapshot<T>(row: T): T {
+  return { ...(row as any) };
+}
+
+export function createFakeDb(options: { now?: Date } = {}) {
+  const state = {
+    now: options.now ?? new Date('2026-12-26T10:00:00.000Z'),
+    users: [] as FakeUser[],
+    tokens: [] as FakeToken[],
+    beans: [] as FakeBean[],
+    inventoryLogs: [] as any[],
+    tastingRecords: [] as any[],
+    queries: [] as Array<{ text: string; values: any[] }>,
+    failNextTokenUpdate: false,
+    tokenUpdateGate: null as Promise<void> | null
+  };
+
+  const sql = jest.fn(async (strings: TemplateStringsArray, ...values: any[]) => {
+    const text = buildQuery(strings, values);
+    state.queries.push({ text, values });
+
+    // 只读令牌鉴权查询
+    if (text.includes('from api_tokens t') && text.includes('join users u')) {
+      const tokenHash = String(values[0]);
+      const token = state.tokens.find(
+        row =>
+          row.token_hash === tokenHash &&
+          row.revoked_at === null &&
+          (row.expires_at === null || row.expires_at.getTime() > state.now.getTime())
+      );
+      if (!token) return [];
+      const owner = state.users.find(user => user.id === token.user_id);
+      if (!owner) return [];
+      return [{ token_id: token.id, user_id: token.user_id, is_active: owner.is_active }];
+    }
+
+    // 鉴权 JWT 用户查询
+    if (text.startsWith('select id, username, is_active from users')) {
+      const [id, username] = values;
+      const user = state.users.find(row => row.id === id && row.username === username);
+      return user
+        ? [{ id: user.id, username: user.username, is_active: user.is_active }]
+        : [];
+    }
+
+    // verify-token 用户查询
+    if (text.startsWith('select id, username, display_name, is_active from users')) {
+      const [id, username] = values;
+      const user = state.users.find(row => row.id === id && row.username === username);
+      return user
+        ? [
+            {
+              id: user.id,
+              username: user.username,
+              display_name: user.display_name || '',
+              is_active: user.is_active
+            }
+          ]
+        : [];
+    }
+
+    // 令牌表：写入
+    if (text.startsWith('insert into api_tokens')) {
+      const [id, userId, name, tokenHash, tokenPrefix] = values;
+      const row: FakeToken = {
+        id,
+        user_id: userId,
+        name,
+        token_hash: tokenHash,
+        token_prefix: tokenPrefix,
+        created_at: new Date(state.now),
+        last_used_at: null,
+        expires_at: null,
+        revoked_at: null
+      };
+      state.tokens.push(row);
+      return [snapshot(row)];
+    }
+
+    // 令牌表：节流更新 last_used_at
+    if (text.startsWith('update api_tokens set last_used_at = now()')) {
+      if (state.tokenUpdateGate) {
+        await state.tokenUpdateGate;
+      }
+      if (state.failNextTokenUpdate) {
+        state.failNextTokenUpdate = false;
+        throw new Error('模拟 last_used_at 更新失败');
+      }
+      const tokenId = values[0];
+      const token = state.tokens.find(row => row.id === tokenId);
+      if (!token) return [];
+      const oneHourAgo = state.now.getTime() - 60 * 60 * 1000;
+      if (token.last_used_at !== null && token.last_used_at.getTime() >= oneHourAgo) {
+        return [];
+      }
+      token.last_used_at = new Date(state.now);
+      return [];
+    }
+
+    // 令牌表：吊销
+    if (text.startsWith('update api_tokens set revoked_at = now()')) {
+      const [id, userId] = values;
+      const token = state.tokens.find(
+        row => row.id === id && row.user_id === userId && row.revoked_at === null
+      );
+      if (!token) return [];
+      token.revoked_at = new Date(state.now);
+      return [snapshot(token)];
+    }
+
+    // 令牌表：有效名额计数
+    if (text.startsWith('select count(*)::int as count from api_tokens')) {
+      const userId = values[0];
+      const count = state.tokens.filter(
+        row =>
+          row.user_id === userId &&
+          row.revoked_at === null &&
+          (row.expires_at === null || row.expires_at.getTime() > state.now.getTime())
+      ).length;
+      return [{ count }];
+    }
+
+    // 令牌表：列表
+    if (text.includes('from api_tokens') && text.includes('order by created_at desc, id desc')) {
+      const userId = values[0];
+      return state.tokens
+        .filter(row => row.user_id === userId)
+        .slice()
+        .sort((a, b) => {
+          const diff = b.created_at.getTime() - a.created_at.getTime();
+          if (diff !== 0) return diff;
+          return b.id.localeCompare(a.id);
+        })
+        .map(snapshot);
+    }
+
+    // 令牌表：按 id + user_id 查询（重复吊销判断）
+    if (
+      text.includes('from api_tokens') &&
+      text.includes('where id = ? and user_id = ? limit 1')
+    ) {
+      const [id, userId] = values;
+      const token = state.tokens.find(row => row.id === id && row.user_id === userId);
+      return token ? [snapshot(token)] : [];
+    }
+
+    // 业务表：咖啡豆数量
+    if (text.startsWith('select count(*) as total from coffee_beans')) {
+      const userId = values[0];
+      const total = state.beans.filter(
+        row => row.user_id === userId && row.deleted_at === null
+      ).length;
+      return [{ total: String(total) }];
+    }
+
+    // 业务表：按 id 查咖啡豆（含 includeDeleted）
+    if (
+      text.startsWith('select * from coffee_beans where id = ?') &&
+      text.includes('and ( ? or deleted_at is null)')
+    ) {
+      const [id, userId, includeDeleted] = values;
+      const bean = state.beans.find(
+        row =>
+          row.id === id &&
+          row.user_id === userId &&
+          (Boolean(includeDeleted) || row.deleted_at === null)
+      );
+      return bean ? [{ ...bean }] : [];
+    }
+
+    // 业务表：咖啡豆分页
+    if (
+      text.startsWith(
+        'select * from coffee_beans where user_id = ? and deleted_at is null order by created_at desc limit ? offset ?'
+      )
+    ) {
+      const [userId, limit, offset] = values;
+      return state.beans
+        .filter(row => row.user_id === userId && row.deleted_at === null)
+        .slice()
+        .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
+        .slice(offset, offset + limit)
+        .map(snapshot);
+    }
+
+    // 业务表：新增咖啡豆（非 CTE，stock=0）
+    if (text.startsWith('insert into coffee_beans')) {
+      const row = {
+        id: values[0],
+        user_id: values[1],
+        name: values[2],
+        stock: values[16]
+      };
+      state.beans.push({
+        id: row.id,
+        user_id: row.user_id,
+        name: row.name,
+        stock: row.stock,
+        deleted_at: null,
+        created_at: new Date(state.now)
+      });
+      return [row];
+    }
+
+    // 业务表：出入库计数
+    if (text.includes('select count(*) as total from inventory_logs')) {
+      const userId = values[0];
+      const beanId = text.includes('bean_id = ?') ? values[1] : null;
+      const total = state.inventoryLogs.filter(
+        row => row.user_id === userId && (beanId === null || row.bean_id === beanId)
+      ).length;
+      return [{ total: String(total) }];
+    }
+
+    // 业务表：出入库列表
+    if (text.includes('from inventory_logs il')) {
+      return [];
+    }
+
+    // 业务表：品饮计数
+    if (text.includes('select count(*) as total from tasting_records tr')) {
+      const userId = values[0];
+      const beanId = text.includes('tr.bean_id = ?') ? values[1] : null;
+      const total = state.tastingRecords.filter(
+        row => row.user_id === userId && (beanId === null || row.bean_id === beanId)
+      ).length;
+      return [{ total: String(total) }];
+    }
+
+    // 业务表：品饮列表
+    if (text.includes('from tasting_records tr')) {
+      return [];
+    }
+
+    // 统计查询：返回空数组即可验证接口 200
+    if (
+      text.includes('from inventory_logs il') ||
+      text.includes('with bean as') ||
+      text.includes('and (cb.stock = 0 or cb.stock is null)') ||
+      text.includes("at time zone 'asia/shanghai'")
+    ) {
+      return [];
+    }
+
+    return [];
+  });
+
+  return Object.assign(state, {
+    sql,
+    addUser(user: FakeUser) {
+      state.users.push(user);
+      return user;
+    },
+    addToken(input: Partial<FakeToken> & { token?: string } = {}) {
+      const raw = input.token;
+      const row: FakeToken = {
+        id: input.id ?? `token-${state.tokens.length + 1}`,
+        user_id: input.user_id ?? '',
+        name: input.name ?? `token-${state.tokens.length + 1}`,
+        token_hash: input.token_hash ?? (raw ? hashToken(raw) : `hash-${state.tokens.length + 1}`),
+        token_prefix: input.token_prefix ?? (raw ? raw.slice(0, 12) : 'cb_ro_abc123'),
+        created_at: input.created_at ?? new Date(state.now),
+        last_used_at: input.last_used_at ?? null,
+        expires_at: input.expires_at ?? null,
+        revoked_at: input.revoked_at ?? null
+      };
+      state.tokens.push(row);
+      return row;
+    }
+  });
+}
+
+export type FakeDb = ReturnType<typeof createFakeDb>;

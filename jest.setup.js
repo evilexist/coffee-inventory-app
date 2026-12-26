@@ -2,6 +2,9 @@
 // The program object is injected by uni-automator during test execution
 // This setup file ensures tests can run even without the injected object
 
+// 接口层单元测试不读取真实凭据，统一使用固定测试密钥；模块加载时会读取该环境变量
+process.env.JWT_SECRET = 'jest-test-jwt-secret';
+
 const createMockElement = (selector) => ({
   selector,
   text: async () => 'mock text',

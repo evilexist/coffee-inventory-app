@@ -1,7 +1,11 @@
 import sql from '../db';
 
 const AUTH_SCHEMA: Record<string, string[]> = {
-  users: ['id', 'username', 'password_hash', 'display_name', 'is_active', 'created_at', 'last_login']
+  users: ['id', 'username', 'password_hash', 'display_name', 'is_active', 'created_at', 'last_login'],
+  api_tokens: [
+    'id', 'user_id', 'name', 'token_hash', 'token_prefix',
+    'created_at', 'last_used_at', 'expires_at', 'revoked_at'
+  ]
 };
 
 const BUSINESS_SCHEMA: Record<string, string[]> = {
@@ -17,6 +21,28 @@ const BUSINESS_SCHEMA: Record<string, string[]> = {
     'improvement', 'created_at'
   ]
 };
+
+const MIGRATION_007 = 'db/migrations/007_reconcile_current_schema.sql';
+const MIGRATION_009 = 'db/migrations/009_add_initial_weight_to_coffee_beans.sql';
+const MIGRATION_010 = 'db/migrations/010_create_api_tokens.sql';
+
+function getMigrationFilesForMissing(missing: Array<{ table: string; columns: string[] }>): string[] {
+  const files = new Set<string>();
+  for (const item of missing) {
+    if (item.table === 'api_tokens') {
+      files.add(MIGRATION_010);
+      continue;
+    }
+    if (item.table === 'coffee_beans' && item.columns.includes('initial_weight')) {
+      const otherMissing = item.columns.filter(column => column !== 'initial_weight');
+      if (otherMissing.length > 0) files.add(MIGRATION_007);
+      files.add(MIGRATION_009);
+      continue;
+    }
+    files.add(MIGRATION_007);
+  }
+  return Array.from(files);
+}
 
 const schemaValidationState = {
   auth: false,
@@ -41,19 +67,21 @@ async function ensureSchemaReady(
     return;
   }
 
-  const missingByTable: string[] = [];
+  const missing: Array<{ table: string; columns: string[] }> = [];
 
   for (const [tableName, requiredColumns] of Object.entries(requiredSchema)) {
     const existingColumns = await getTableColumns(tableName);
     const missingColumns = requiredColumns.filter(column => !existingColumns.has(column));
     if (missingColumns.length > 0) {
-      missingByTable.push(`${tableName}: ${missingColumns.join(', ')}`);
+      missing.push({ table: tableName, columns: missingColumns });
     }
   }
 
-  if (missingByTable.length > 0) {
+  if (missing.length > 0) {
+    const migrationFiles = getMigrationFilesForMissing(missing);
+    const display = missing.map(item => `${item.table}: ${item.columns.join(', ')}`).join(' | ');
     throw new Error(
-      `数据库结构不完整，请先执行 db/migrations/007_reconcile_current_schema.sql。缺失项: ${missingByTable.join(' | ')}`
+      `数据库结构不完整，请先执行 ${migrationFiles.join('、')}。缺失项: ${display}`
     );
   }
 

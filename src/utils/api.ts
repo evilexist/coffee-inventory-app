@@ -1,4 +1,4 @@
-import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDaily, StatsDepleted, StatsMonthly, StatsType } from '../types';
+import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDaily, StatsDepleted, StatsMonthly, StatsType, ApiToken, CreatedApiToken } from '../types';
 import { handleApiResponse, ApiError } from './error';
 
 const API_BASE = '/api';
@@ -56,6 +56,37 @@ export const api = {
       console.error('Token验证失败:', error);
       return { success: false };
     }
+  },
+
+  // 只读访问令牌（Auth Token）管理 - 仅登录 JWT 可调用
+  async getApiTokens(): Promise<ApiToken[]> {
+    const res = await fetch(`${API_BASE}/auth/tokens`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await handleApiResponse<{ success?: boolean; data?: ApiToken[] }>(res);
+    return Array.isArray(data.data) ? data.data : [];
+  },
+
+  async createApiToken(name: string): Promise<CreatedApiToken> {
+    const res = await fetch(`${API_BASE}/auth/tokens`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ name }),
+    });
+    const data = await handleApiResponse<{ success?: boolean; data?: CreatedApiToken }>(res);
+    if (!data.data || typeof data.data.token !== 'string') {
+      throw new ApiError(500, 'INVALID_RESPONSE', '创建令牌响应异常');
+    }
+    return data.data;
+  },
+
+  async revokeApiToken(id: string): Promise<ApiToken | null> {
+    const res = await fetch(`${API_BASE}/auth/tokens?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    const data = await handleApiResponse<{ success?: boolean; data?: ApiToken }>(res);
+    return data.data || null;
   },
 
   // 咖啡豆相关

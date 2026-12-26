@@ -64,6 +64,7 @@
 - 📊 **出入库记录**：完整的库存流水追踪
 - 👅 **品饮记录**：记录品尝体验和评分
 - 🔐 **用户认证**：基于 JWT 的身份验证
+- 🔑 **只读访问令牌（Auth Token）**：在「我的 → 令牌管理」创建/吊销只读令牌，供 AI Agents 只读访问四个数据接口；默认永不过期（除非主动吊销），明文只显示一次，数据库只存哈希与前缀
 - 🗄️ **数据持久化**：本地存储 + PostgreSQL 数据库
 
 ## 技术栈
@@ -140,14 +141,18 @@ cp .env.example .env.local
 
 4. 执行数据库迁移
 ```sql
--- 按顺序执行 db/migrations/*.sql
--- 至少保证执行到 db/migrations/007_reconcile_current_schema.sql
+-- 按顺序执行 db/migrations/ 下的迁移：001–007、009、010
+-- 008 迁移号已废弃/空缺（旧 MCP 计划不再执行），不再补 008 文件
+-- 010_create_api_tokens.sql 创建只读访问令牌表 api_tokens；开发库与生产库都必须在部署代码前先执行
 ```
 
 说明：
 - `db/migrations/` 是数据库结构的唯一真相源
 - `db/schema.sql` 是当前结构快照
 - `api/db/init.ts` 与 `server.js` 只做 schema 校验，不再负责业务表建表
+- 迁移顺序为 `001`–`007`、`009`、`010`（`008` 空缺）
+- 开发库同样必须先执行 `010_create_api_tokens.sql`
+- 本地 `server.js` 已同步只读令牌鉴权逻辑用于 smoke，但**不实现令牌管理接口**（本地访问 `/api/auth/tokens` 会返回 404，令牌管理页无法本地联调）；令牌创建、列表与吊销请以线上 Vercel 环境验收为准
 
 5. 按需初始化默认用户
 ```bash
@@ -178,7 +183,7 @@ npm run build
 
 ### 运行自动化测试
 
-项目包含完整的自动化测试套件，覆盖 5 个核心页面共 37 个测试用例：
+项目使用 Jest 运行自动化测试，覆盖页面测试（`.test.js`）、纯函数测试（`.test.ts`）以及接口层 mock 测试（mock `api/db` 与 `api/db/init`，不连接真实数据库，可离线重复运行）：
 
 ```bash
 # 运行 Web 平台测试
@@ -230,7 +235,19 @@ npm run test:mp-weixin
 ## API 接口
 
 ### 认证接口
-- `POST /api/auth/login` - 用户登录
+- `POST /api/auth/login` - 用户登录（返回 JWT）
+- `POST /api/auth/verify-token` - 验证 JWT（仅接受登录 JWT）
+
+### 只读访问令牌（Auth Token）接口
+令牌管理接口仅接受登录后的 JWT；携带 `cb_ro_` 只读令牌访问令牌管理接口或 `verify-token` 返回 403 `TOKEN_NOT_ALLOWED`。所有令牌接口响应（含错误响应）均设置 `Cache-Control: no-store`。
+
+- `GET /api/auth/tokens` - 获取当前用户的令牌列表（按创建时间倒序，返回 `id`、`name`、`token_prefix`、`created_at`、`last_used_at`、`expires_at`、`revoked_at`，不返回哈希与明文）
+- `POST /api/auth/tokens` - 创建只读令牌，请求体 `{ "name": "令牌名称" }`（字符串，去首尾空格后 1–50 字符）；返回 201 与本次仅出现一次的明文 `token`（`cb_ro_` + 43 字符 base64url，总长 49 字符），`expires_at` 写入 `NULL` 表示永不过期；每个用户最多 20 个有效令牌（未吊销且未过期），超限返回 409 `TOKEN_LIMIT_REACHED`
+- `DELETE /api/auth/tokens?id=<id>` - 吊销（停用）本人令牌（软删除，立即失效且记录保留；重复吊销返回 200 且不改变原吊销时间；不存在或他人的 id 返回 404 `TOKEN_NOT_FOUND`）
+
+只读令牌使用方式：`Authorization: Bearer cb_ro_...`，仅允许 GET 访问四个数据接口（`/api/beans` 含 `includeDeleted=true`、`/api/inventory`、`/api/tasting`、`/api/stats`）。有效令牌发起非 GET 请求返回 403 `READ_ONLY_TOKEN`；无效、已吊销、已过期或所属用户被禁用的 `cb_ro_` 令牌返回 401；访问令牌管理接口或 `/api/auth/verify-token` 返回 403 `TOKEN_NOT_ALLOWED`；管理接口参数校验失败返回 400 `VALIDATION_ERROR`；每个用户最多 20 个有效令牌，超限返回 409 `TOKEN_LIMIT_REACHED`。数据库只保存令牌的 SHA-256 哈希与前 12 字符前缀，明文只在创建成功响应中返回一次，不写入日志、不落本地存储。
+
+错误响应统一为 `{ error, error_code }`（现有中间件的 401 响应保持仅含 `{ error }`）。
 
 ### 咖啡豆管理
 - `GET /api/beans` - 获取咖啡豆列表（分页）
@@ -254,10 +271,13 @@ npm run test:mp-weixin
 - `coffee_beans` - 咖啡豆基本信息（`reference_price` 参考价、`initial_weight` 建豆时这一批的初始重量、`stock` 当前库存）
 - `inventory_logs` - 出入库流水
 - `tasting_records` - 品饮记录
+- `api_tokens` - 只读访问令牌（只存 `token_hash` 的 SHA-256 哈希与 `token_prefix` 前 12 字符前缀，不存明文；`expires_at` 为空表示永不过期，`revoked_at` 非空表示已吊销）
 
 详见 [db/schema.sql](db/schema.sql)。
 
 升级到含 `initial_weight` 的版本前，需先执行 `db/migrations/009_add_initial_weight_to_coffee_beans.sql`。老数据回填脚本为 `scripts/backfill-initial-weight.js`（默认 dry-run，支持 `--check`，生产写库需 `--write --yes`）。
+
+升级到 v1.0.55（只读访问令牌）前，必须先在生产库和开发库执行 `db/migrations/010_create_api_tokens.sql` 创建 `api_tokens` 表（需先于代码部署，否则 API 结构校验会报错）。迁移顺序为 `001`–`007`、`009`、`010`，`008` 迁移号已废弃/空缺。
 
 ## 贡献指南
 

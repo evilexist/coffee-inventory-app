@@ -1,5 +1,7 @@
 # Coffee Box AI 识图录入 + 豆袋图片保存开发计划
 
+> **迁移编号冲突说明（2026-12-26）**：`010` 已被《Coffee Box 只读访问令牌开发计划 v1.0.55》占用（`db/migrations/010_create_api_tokens.sql` 创建 `api_tokens` 表）。本计划原定的 `010_add_image_url_to_coffee_beans.sql` 请顺延改为 `011_add_image_url_to_coffee_beans.sql`（或执行时当时下一个可用迁移号）；`008` 仍保持废弃空缺，不要补。下文出现的 `010` 均按此说明顺延。
+
 - 仓库：evilexist/coffee-inventory-app
 - 基线：v1.0.50，提交 a181e64，2026-12-08
 - 日期：2026-12-09
@@ -120,7 +122,7 @@ image_url 只存 Blob 返回的公开 URL，不存 base64，不存本地临时�
 ALTER TABLE coffee_beans ADD COLUMN IF NOT EXISTS image_url TEXT;
 ```
 
-执行前先确认 008 和 009 的状态，008 空着不要动，009 是 initial_weight 已经在用，本次用 010，不要抢号。
+执行前先确认 008、009、010 的状态：008 空着不要动，009 是 initial_weight 已经在用，010 已被只读访问令牌占用；按顶部冲突说明，本次 `image_url` 顺延使用 011（或执行时下一个可用号），不要抢号。
 
 ### 5.2 同步更新的三处
 

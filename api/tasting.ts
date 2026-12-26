@@ -42,7 +42,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).end();
   }
 
-  const userId = await authenticate(req, res);
+  const userId = await authenticate(req, res, { allowReadOnlyToken: true });
   if (!userId) {
     return;
   }

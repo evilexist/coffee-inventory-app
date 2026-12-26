@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import jwt from 'jsonwebtoken';
 import sql from '../db';
 import { ensureAuthSchemaReady } from '../db/init';
+import { isReadOnlyToken } from '../../shared/token';
 
 // JWT密钥
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -12,6 +13,8 @@ if (!JWT_SECRET) {
 
 // 验证token
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Cache-Control', 'no-store');
+
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -26,12 +29,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const token = authHeader.substring(7);
 
-  if (!JWT_SECRET) {
-    return res.status(500).json({ error: '服务器配置错误：JWT密钥未设置' });
-  }
+    if (isReadOnlyToken(token)) {
+      return res.status(403).json({
+        error: '只读令牌不能访问该接口',
+        error_code: 'TOKEN_NOT_ALLOWED'
+      });
+    }
 
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; username: string };
+    if (!JWT_SECRET) {
+      return res.status(500).json({ error: '服务器配置错误：JWT密钥未设置' });
+    }
+
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; username: string };
 
       // 检查用户是否存在
       const user = await sql`

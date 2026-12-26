@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>吊销令牌 · 确认弹层</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="screen" style="height:844px">
+    <div class="bg-page">
+      <img src="03-token-manager.png" alt="">
+    </div>
+
+    <div class="overlay overlay--confirm">
+      <div class="modal modal--confirm">
+        <h2 class="confirm-title">吊销令牌</h2>
+        <p class="confirm-body">确认吊销<strong>「Vers」</strong>吗？<br>吊销后令牌将立即失效且无法恢复，已配置该令牌的 Agent 将无法继续读取数据。</p>
+        <div class="confirm-actions">
+          <button class="confirm-cancel">取消</button>
+          <button class="confirm-danger">吊销</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="home-indicator"></div>
+  </div>
+</body>
+</html>

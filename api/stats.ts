@@ -133,13 +133,28 @@ async function queryDaily(userId: string, month: string) {
 // ---------- HTTP 处理 ----------
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== 'GET') {
+  const authHeader = req.headers.authorization;
+  const bearerToken = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+    ? authHeader.substring(7)
+    : '';
+  const isReadOnlyTokenRequest = bearerToken.startsWith('cb_ro_');
+
+  // 保留既有契约：仅当 Bearer token 以 cb_ro_ 开头时，才在方法判断前先鉴权；
+  // 无 Authorization、JWT 无效或有效 JWT 的非 GET 请求仍保持 405。
+  if (req.method !== 'GET' && !isReadOnlyTokenRequest) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
-    const userId = await authenticate(req, res);
+    const userId = await authenticate(req, res, { allowReadOnlyToken: true });
     if (!userId) return; // authenticate已设置响应
+
+    if (req.method !== 'GET') {
+      return res.status(403).json({
+        error: '只读令牌仅允许 GET 请求',
+        error_code: 'READ_ONLY_TOKEN'
+      });
+    }
 
     await ensureBusinessSchemaReady();
 

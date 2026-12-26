@@ -1,5 +1,7 @@
 # 让 AI Agent（workbuddy）能对话式录入咖啡数据 —— 规划
 
+> **已废弃（2026-12-26）**：本 MCP 方案已由《[Coffee Box 只读访问令牌开发计划 v1.0.55 最终版](Coffee%20Box%20%E5%8F%AA%E8%AF%BB%E8%AE%BF%E9%97%AE%E4%BB%A4%E7%89%8C%E5%BC%80%E5%8F%91%E8%AE%A1%E5%88%92-v1.0.55-%E6%9C%80%E7%BB%88%E7%89%88.md)》取代，不再按本计划实施；本计划占用的 `008` 迁移号已废弃并保持空缺，`agent_tokens` / `agt_` 方案作废；只读访问能力统一使用 `api_tokens` 表（迁移 `010_create_api_tokens.sql`）与 `cb_ro_` 只读令牌。
+
 ## 1. 结论：需要 MCP，Skill 只是补充
 
 两者职责不同，缺一不可：

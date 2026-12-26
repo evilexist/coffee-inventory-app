@@ -129,11 +129,11 @@ npm install
 - `db/migrations/`
 - `db/schema.sql`（结构快照）
 
-你必须先在数据库里按顺序执行 `db/migrations/*.sql`，至少确保执行到：
+你必须先在数据库里按顺序执行 `db/migrations/` 下的迁移：`001`–`007`、`009`、`010`。
 
-```sql
-db/migrations/007_reconcile_current_schema.sql
-```
+- `008` 迁移号已废弃/空缺（旧 MCP 计划不再执行），不再补 008 文件
+- `010_create_api_tokens.sql` 创建只读访问令牌表 `api_tokens`，**开发库同样必须先执行 010** 再启动服务
+- 只读访问令牌的创建、列表与吊销以线上 Vercel 环境验收为准；本地 `server.js` 只同步了只读令牌鉴权逻辑用于 smoke，**不实现 `/api/auth/tokens` 令牌管理接口**（本地访问返回 404）
 
 否则 `node server.js` 或云端 API 会在启动校验时报“数据库结构不完整”。
 

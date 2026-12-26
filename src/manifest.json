@@ -2,8 +2,8 @@
   "name": "coffee-inventory-app",
   "appid": "",
   "description": "咖啡豆库存管理系统",
-  "versionName": "1.0.54",
-  "versionCode": "154",
+  "versionName": "1.0.55",
+  "versionCode": "155",
   "transformPx": false,
   "app-plus": {
     "usingComponents": true,

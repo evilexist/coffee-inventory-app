@@ -1,0 +1,156 @@
+jest.mock('../../api/db', () => ({ __esModule: true, default: jest.fn() }));
+
+function mockColumns(columnsByTable: Record<string, string[]>) {
+  return async (strings: TemplateStringsArray, ...values: any[]) => {
+    const text = strings.join(' ');
+    if (text.includes('information_schema.columns')) {
+      const tableName = values[0];
+      return (columnsByTable[tableName] || []).map(column_name => ({ column_name }));
+    }
+    return [];
+  };
+}
+
+const FULL_AUTH_COLUMNS = [
+  'id',
+  'username',
+  'password_hash',
+  'display_name',
+  'is_active',
+  'created_at',
+  'last_login'
+];
+const FULL_BEANS_COLUMNS = [
+  'id',
+  'user_id',
+  'name',
+  'origin_country',
+  'origin_region',
+  'origin',
+  'brand_roaster',
+  'producer',
+  'altitude',
+  'variety',
+  'flavor_notes',
+  'roast_level',
+  'agtron',
+  'process',
+  'roast_date',
+  'reference_price',
+  'initial_weight',
+  'stock',
+  'description',
+  'deleted_at',
+  'created_at',
+  'updated_at'
+];
+const FULL_INVENTORY_COLUMNS = [
+  'id',
+  'user_id',
+  'bean_id',
+  'name',
+  'type',
+  'amount',
+  'date',
+  'roast_date',
+  'note',
+  'created_at'
+];
+const FULL_TASTING_COLUMNS = [
+  'id',
+  'user_id',
+  'bean_id',
+  'date',
+  'dose',
+  'brew_method',
+  'dripper',
+  'filter_paper',
+  'grinder',
+  'grind_size',
+  'water_temp',
+  'water_quality',
+  'ratio',
+  'rating',
+  'notes',
+  'improvement',
+  'created_at'
+];
+
+function setupSchema(columnsByTable: Record<string, string[]>) {
+  jest.resetModules();
+  const sql = require('../../api/db').default as jest.Mock;
+  sql.mockReset();
+  sql.mockImplementation(mockColumns(columnsByTable));
+  return require('../../api/db/init');
+}
+
+describe('api/db/init schema validation migration hints', () => {
+  it('points missing api_tokens to migration 010 only', async () => {
+    const { ensureAuthSchemaReady } = setupSchema({
+      users: FULL_AUTH_COLUMNS,
+      api_tokens: []
+    });
+
+    let message = '';
+    try {
+      await ensureAuthSchemaReady();
+    } catch (error: any) {
+      message = error.message;
+    }
+    expect(message).toContain('db/migrations/010_create_api_tokens.sql');
+    expect(message).not.toContain('db/migrations/007_reconcile_current_schema.sql');
+  });
+
+  it('points missing coffee_beans.initial_weight to migration 009', async () => {
+    const { ensureBusinessSchemaReady } = setupSchema({
+      coffee_beans: FULL_BEANS_COLUMNS.filter(column => column !== 'initial_weight'),
+      inventory_logs: FULL_INVENTORY_COLUMNS,
+      tasting_records: FULL_TASTING_COLUMNS
+    });
+
+    let message = '';
+    try {
+      await ensureBusinessSchemaReady();
+    } catch (error: any) {
+      message = error.message;
+    }
+    expect(message).toContain('db/migrations/009_add_initial_weight_to_coffee_beans.sql');
+    expect(message).not.toContain('db/migrations/007_reconcile_current_schema.sql');
+  });
+
+  it('points other missing tables/columns to migration 007', async () => {
+    const { ensureBusinessSchemaReady } = setupSchema({
+      coffee_beans: FULL_BEANS_COLUMNS,
+      inventory_logs: [],
+      tasting_records: FULL_TASTING_COLUMNS
+    });
+
+    let message = '';
+    try {
+      await ensureBusinessSchemaReady();
+    } catch (error: any) {
+      message = error.message;
+    }
+    expect(message).toContain('db/migrations/007_reconcile_current_schema.sql');
+    expect(message).not.toContain('db/migrations/010_create_api_tokens.sql');
+  });
+
+  it('reports both 010 and 007 when api_tokens and an old table are missing', async () => {
+    const { ensureApplicationSchemaReady } = setupSchema({
+      users: FULL_AUTH_COLUMNS,
+      api_tokens: [],
+      coffee_beans: FULL_BEANS_COLUMNS,
+      inventory_logs: [],
+      tasting_records: FULL_TASTING_COLUMNS
+    });
+
+    let message = '';
+    try {
+      await ensureApplicationSchemaReady();
+    } catch (error: any) {
+      message = error.message;
+    }
+    expect(message).toContain('db/migrations/010_create_api_tokens.sql');
+    expect(message).toContain('db/migrations/007_reconcile_current_schema.sql');
+  });
+});

@@ -13,6 +13,6 @@
     "declaration": false,
     "sourceMap": true
   },
-  "include": ["api/**/*.ts", "types/**/*.d.ts", "src/**/*.vue"],
+  "include": ["api/**/*.ts", "shared/**/*.ts", "types/**/*.d.ts", "src/**/*.vue"],
   "exclude": ["node_modules", "dist", ".vercel"]
 }
