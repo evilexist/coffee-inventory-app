@@ -54,6 +54,8 @@
 > v1.0.53:统计页新增「冲煮日历」，按自然月展示每日品饮杯数热力图，日期按 Asia/Shanghai 归属；支持翻月、加载态、失败重试和请求竞态保护；新增 `type=daily` 统计接口并同步本地 Express 服务。
 > v1.0.54:冲煮日历在查看历史月份时，于上月箭头左侧增加「回到本月」按钮，加载期间禁用；窄屏下日历标题行自适应换行。
 - 12月13日 启用 Vercel Git 自动部署
+- 12月26日 部署1次
+> v1.0.55:新增只读访问令牌（Auth Token）。数据库迁移 `010_create_api_tokens.sql` 新建 `api_tokens` 表（仅存 SHA-256 哈希与前 12 字符前缀，`expires_at` 为空表示永不过期）；「我的 → 访问 → 令牌管理」可创建（明文仅显示一次，可复制令牌与「复制给 Agent 的连接指令」）、查看与吊销令牌；四个数据接口允许只读令牌 GET、非 GET 返回 403 `READ_ONLY_TOKEN`，令牌管理接口与 verify-token 拒绝只读令牌并返回 403 `TOKEN_NOT_ALLOWED`；删除调试端点 `api/test.ts`、`api/simple-test.ts` 及本地对应路由，`api/` Function 数降至 11。
 
 
 

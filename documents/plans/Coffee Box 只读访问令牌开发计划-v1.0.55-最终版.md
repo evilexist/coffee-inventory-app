@@ -268,4 +268,47 @@ api/db/init.ts 和 server.js 的校验清单加入 api_tokens 表及其列（含
 
 ## 执行回报
 
-（OpenCode 执行后在此填写：迁移执行情况、提交记录、部署结果、验收清单逐项结果。）
+执行人：OpenCode。完成日期：2026-12-26。代码提交 `8b0b7b3`（`feat: add read-only access tokens (v1.0.55)`，69 files changed），README 与本文档执行回报随记录提交；均已推送 `origin/main`。
+
+### 迁移执行情况
+
+- 迁移文件 `db/migrations/010_create_api_tokens.sql`（事务内幂等 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`），严格按部署顺序先在生产库与开发库执行，再推送触发 Vercel 自动部署。
+- 开发库：Neon `ep-purple-cell-anfddnl8.c-6.us-east-1.aws.neon.tech`（`.env.local` 的 `DATABASE_URL_UNPOOLED_DEV`）；生产库：Neon `ep-late-base-angvr6gg.c-6.us-east-1.aws.neon.tech`（`DATABASE_URL_UNPOOLED_PROD`）。通过项目已安装的 `pg` 执行（本机无 `psql`/`neonctl`）。
+- 两库均连续执行两次验证幂等；确认 `api_tokens` 表存在、共 9 列（`expires_at` 可空）、3 个索引（主键、`token_hash` 唯一、`user_id` 索引）与 4 个约束（主键、`token_hash` 唯一、`user_id` 外键 `ON DELETE CASCADE`、`name` trim 后 1–50 CHECK）。执行迁移时两库表内均为 0 行。
+- 限制说明：本机无 `neonctl`/Neon API Key，未做独立 Neon 分支或备份演练；以先开发库执行、再两库重复执行验证幂等替代。
+
+### 测试与构建
+
+- 选定 `@babel/preset-typescript` 做 Jest TypeScript 转换；`jest.config.js` 匹配 `.test.js` / `.test.ts`。接口测试位于 `tests/api/`（mock `api/db` 与 `api/db/init`，不连库），纯函数测试位于 `tests/shared/token.test.ts`、`src/utils/agentPrompt.test.ts`、`src/utils/tokenDisplay.test.ts`。
+- `npm run test:web`：17 suites / 157 tests 全部通过，可离线重复运行。
+- `npm run build:h5`、`npm run build:mp-weixin` 均构建成功。
+- 版本四处同步：`package.json` 1.0.55、`package-lock.json` 1.0.55、`src/manifest.json` `versionName` 1.0.55 / `versionCode` `"155"`；线上「我的」页底部显示 `Coffee Box v1.0.55`。
+- `api/**/*.ts` 共 11 个文件（≤12）：已删除 `api/test.ts`、`api/simple-test.ts` 及 `server.js` 的 `/api/test`、`/api/simple-test` 路由（线上均 404）；令牌纯函数位于 `shared/token.ts` 并已加入 `tsconfig.json` include；本地 `server.js` 不实现令牌管理接口。
+
+### 部署结果
+
+- `8b0b7b3` 合并/推送 `origin/main` 后由 Vercel Git 自动部署生效；线上 `/api/ping` 200，`/api/auth/tokens` 带无效 Bearer 返回 401 + `Cache-Control: no-store` + `{"error":"无效的认证令牌"}`。
+- 生产库 `api_tokens` 已在部署前就绪，部署后结构校验通过、接口正常。
+
+### 线上验收（API + 浏览器）
+
+- 线上 API 验收脚本共 119 项断言，全部 PASS、0 FAIL：
+  - 未鉴权/OPTIONS/405：`OPTIONS /api/auth/tokens` 200 且允许 GET/POST/DELETE、`no-store`；未登录与无效 JWT 调用令牌接口与 verify-token 返回 401 且保持原 `{ error }` 体；不支持方法与 verify-token 非 POST 返回 405；所有令牌接口响应（含错误）均 `Cache-Control: no-store`。
+  - JWT：`riku`（记住我 30 天）与 `guest`（未记住我 1 天）登录成功；有效 JWT 调 `verify-token` 200；带有效 JWT `POST /api/tasting` 空体返回 400 `VALIDATION_ERROR`（到达校验层，未被只读逻辑误拦）。
+  - 创建：返回 201、明文 49 字符（`cb_ro_` + 43 位 base64url）、`expires_at: null`、`token_prefix` 为明文前 12 字符；列表不返回明文或哈希；空名/超长名/非字符串名/缺 id 均 400 `VALIDATION_ERROR`；不存在或他人 id 404 `TOKEN_NOT_FOUND`。
+  - 只读读取：令牌 GET `/api/beans`（含 `includeDeleted=true`）、`/api/inventory`、`/api/tasting`、`/api/stats`（含 `type=daily&month=2026-12`）均 200。
+  - 只读边界：有效令牌对四接口发起 POST/PUT/PATCH/DELETE/HEAD 均返回 403 `READ_ONLY_TOKEN`，验收前后统计 beans/inventory/tasting 数据量无变化；无效或已吊销 `cb_ro_` 令牌 GET 与非 GET 均返回 401 原 `{ error }` 体。
+  - 令牌管理隔离：带令牌访问 `GET/POST/DELETE /api/auth/tokens` 与 `/api/auth/verify-token` 均 403 `TOKEN_NOT_ALLOWED`（伪造 `cb_ro_` 令牌同样 403）；`/api/stats` 契约矩阵全部符合：有效 JWT 非 GET 405、无 Authorization 405、无效 JWT 405、有效令牌非 GET 403 `READ_ONLY_TOKEN`、无效令牌非 GET 401。
+  - 最近使用：使用后 `last_used_at` 已更新（await 生效，与数据库一致）；一小时内再次使用保持不变（数据库 `NOW()` 节流）；更新失败不影响鉴权由接口测试覆盖。
+  - 上限与吊销：`guest` 连续创建 20 个有效令牌成功，第 21 个返回 409 `TOKEN_LIMIT_REACHED`；吊销 1 个后可再创建补位；`riku` 删除 `guest` 令牌返回 404 且 `guest` 令牌仍可用；吊销返回 200，重复吊销返回 200 且 `revoked_at` 不变；已吊销令牌 GET 与非 GET 均 401；已吊销记录保留在列表且 `expires_at: null`、`last_used_at` 保留。
+  - 清理：验收产生的测试令牌全部吊销（`riku` 共 4 条 / 有效 0，`guest` 共 21 条 / 有效 0，`testtest` 0 条；生产库 `api_tokens` 共 25 行均为验收记录且 `revoked_at` 非空，当前无有效令牌残留）。
+  - 数据库核对：生产库 `api_tokens` 为 9 列、`expires_at` 可空；仅存 64 位 SHA-256 十六进制哈希与前 12 字符前缀，所有行均不含已知明文令牌；`Vers`（前缀 `cb_ro_KrDtT9`）的 `token_hash` 与明文一致；未修改生产库 `expires_at` 做人工过期验证，过期判断由单测/接口测试覆盖（`NULL` 永不过期、未来时间有效、过去或等于当前时间返回 401）。
+- 线上浏览器（Chrome，登录 `riku`）验收：
+  - 「我的」页显示「访问 → 令牌管理」；icon-info 可点区域 44×44，点击显示说明 tooltip 且不跳转，点空白关闭；点击进入令牌管理页；页面底部显示 `Coffee Box v1.0.55`。
+  - 令牌管理页顶部说明强调令牌用于给 AI Agents 连接并查看数据、不出现具体 Agent 名称，且无有效期设置入口；名称输入框 `maxlength=50` 且有字数计数，空名时创建按钮禁用。
+  - 创建 ` Vers `（提交前 trim 为 `Vers`）后弹层显示完整明文（格式与长度校验通过）及「复制令牌」「复制给 Agent 的连接指令」「我已保存」；复制令牌剪贴板与明文一致；复制连接指令剪贴板经脱敏核对包含 API 基础地址 `https://coffeeinventory-riku.vercel.app`、完整 `cb_ro_` 令牌、`Authorization: Bearer <token>`、4 个只读 GET 接口及参数、仅允许 GET/禁止写操作、禁止访问 `/api/auth/tokens` 与 `/api/auth/verify-token`、不得输出完整令牌、401/403 时停止并告知用户。
+  - 点遮罩不关闭弹层；点「我已保存」后弹层关闭，DOM 与 localStorage/sessionStorage 均无明文；返回「我的」再进入令牌管理页不再出现旧弹层/旧明文（`onHide`/`onUnload` 清空生效）；列表显示名称、前缀（`cb_ro_…`）、创建时间、最近使用、有效期「永不过期」、状态「有效」。
+  - 点击「吊销」弹出确认框（含令牌名称与不可恢复提示），确认后提示「令牌已吊销」，卡片变为「已吊销」并显示吊销时间、不再有吊销按钮；验收测试令牌已全部吊销。
+  - 复制失败提示、创建中禁用防重复提交、`onBackPress` 拦截弹层关闭等交互分支已在 `src/pages/profile/tokens.vue` 实现核对；状态优先级「已吊销 > 已过期 > 有效」、时间/有效期展示、连接提示词模板以及过期/禁用用户 401 等由 Jest 用例覆盖（`src/utils/tokenDisplay.test.ts`、`src/utils/agentPrompt.test.ts`、`tests/api/*.test.ts`、`tests/shared/token.test.ts`）。
+  - 原有功能回归：登录、记住我、统计页日历、豆子/品饮/库存读取正常（`GET /api/stats?type=daily&month=2026-12` 返回 200）；JWT 写路径未被只读逻辑阻断；`/api/test`、`/api/simple-test` 线上均 404。
+  - 文档处理：两份旧 MCP 计划已标注废弃/被本计划取代；`用户装备自定义配置方案` 已注明 008 废弃空缺；README 迁移顺序已写明 `001`–`007`、`009`、`010` 并注明 008 空缺。
