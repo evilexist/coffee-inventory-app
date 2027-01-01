@@ -24,7 +24,7 @@ const safeText = (value: unknown) => {
   return String(value);
 };
 
-const buildMarkdown = (beans: CoffeeBean[], logs: InventoryLog[], records: TastingRecord[]) => {
+export const buildMarkdown = (beans: CoffeeBean[], logs: InventoryLog[], records: TastingRecord[]) => {
   const exportedAt = new Date();
   const totalStock = beans.reduce((sum, b) => sum + (Number.isFinite(b.stock) ? b.stock : 0), 0);
 
@@ -51,7 +51,8 @@ const buildMarkdown = (beans: CoffeeBean[], logs: InventoryLog[], records: Tasti
         priceText
       ].filter(Boolean);
 
-      return `| ${escapeMd(b.name)} | ${escapeMd(tags.join(' / '))} | ${b.stock} |`;
+      const coverUrl = (b.imageUrl || '').trim();
+      return `| ${escapeMd(b.name)} | ${escapeMd(tags.join(' / '))} | ${b.stock} | ${escapeMd(coverUrl)} |`;
     });
 
   const recentLogs = logs
@@ -94,9 +95,9 @@ const buildMarkdown = (beans: CoffeeBean[], logs: InventoryLog[], records: Tasti
     `- 品饮记录：${records.length} 条`,
     '',
     '## 咖啡豆列表',
-    '| 名称 | 标签 | 库存(g) |',
-    '|---|---|---:|',
-    ...(beanRows.length ? beanRows : ['| - | - | - |']),
+    '| 名称 | 标签 | 库存(g) | 封面 URL |',
+    '|---|---|---:|---|',
+    ...(beanRows.length ? beanRows : ['| - | - | - | - |']),
     '',
     '## 最近 50 条出入库记录',
     '| beanId | 类型 | 数量 | 时间 | 备注 |',
@@ -110,7 +111,7 @@ const buildMarkdown = (beans: CoffeeBean[], logs: InventoryLog[], records: Tasti
   ].join('\n');
 };
 
-const buildJson = (beans: CoffeeBean[], logs: InventoryLog[], records: TastingRecord[]) => {
+export const buildJson = (beans: CoffeeBean[], logs: InventoryLog[], records: TastingRecord[]) => {
   const payload = {
     schema: 'coffee-inventory-export-v1',
     exportedAt: new Date().toISOString(),

@@ -3,6 +3,7 @@ import { authenticate } from './auth/middleware';
 import sql from './db';
 import { ApiError } from '../src/utils/error';
 import { ensureBusinessSchemaReady } from './db/init';
+import { validateImageUrl } from '../shared/blob-store';
 
 // 字段名映射：前端驼峰 -> 数据库下划线
 function mapBeanFields(body: any) {
@@ -33,6 +34,20 @@ function parseNonNegativeStock(value: unknown): number {
     throw new ApiError(400, 'VALIDATION_ERROR', '库存必须是不小于0的数字');
   }
   return value;
+}
+
+function parseImageUrlField(body: any): { present: boolean; value: string | null } {
+  if (!body || typeof body !== 'object' || !Object.prototype.hasOwnProperty.call(body, 'imageUrl')) {
+    return { present: false, value: null };
+  }
+  const raw = body.imageUrl;
+  if (raw === null) {
+    return { present: true, value: null };
+  }
+  if (typeof raw !== 'string' || !validateImageUrl(raw)) {
+    throw new ApiError(400, 'INVALID_IMAGE_URL', '图片地址无效');
+  }
+  return { present: true, value: raw };
 }
 
 async function ensureActiveBeanExists(beanId: unknown, userId: string): Promise<void> {
@@ -161,6 +176,8 @@ async function createBean(req: VercelRequest, res: VercelResponse, userId: strin
   }
 
   fields.stock = parseNonNegativeStock(fields.stock);
+  const imageUrlField = parseImageUrlField(req.body);
+  const imageUrl = imageUrlField.present ? imageUrlField.value : null;
 
   try {
     if (fields.stock > 0) {
@@ -170,14 +187,14 @@ async function createBean(req: VercelRequest, res: VercelResponse, userId: strin
           INSERT INTO coffee_beans (
             id, user_id, name, origin_country, origin_region, origin, brand_roaster,
             producer, altitude, variety, flavor_notes, roast_level, agtron, process,
-            roast_date, reference_price, stock, initial_weight, description
+            roast_date, reference_price, stock, initial_weight, description, image_url
           ) VALUES (
             ${fields.id}, ${fields.user_id}, ${fields.name}, ${fields.origin_country},
             ${fields.origin_region}, ${fields.origin}, ${fields.brand_roaster},
             ${fields.producer}, ${fields.altitude}, ${fields.variety},
             ${fields.flavor_notes}, ${fields.roast_level}, ${fields.agtron}, ${fields.process},
             ${fields.roast_date}, ${fields.reference_price}, ${fields.stock}, ${fields.stock},
-            ${fields.description}
+            ${fields.description}, ${imageUrl}
           )
           RETURNING *
         ),
@@ -201,14 +218,14 @@ async function createBean(req: VercelRequest, res: VercelResponse, userId: strin
       INSERT INTO coffee_beans (
         id, user_id, name, origin_country, origin_region, origin, brand_roaster,
         producer, altitude, variety, flavor_notes, roast_level, agtron, process,
-        roast_date, reference_price, stock, description
+        roast_date, reference_price, stock, description, image_url
       ) VALUES (
         ${fields.id}, ${fields.user_id}, ${fields.name}, ${fields.origin_country}, 
         ${fields.origin_region}, ${fields.origin}, ${fields.brand_roaster},
         ${fields.producer}, ${fields.altitude}, ${fields.variety}, 
         ${fields.flavor_notes}, ${fields.roast_level}, ${fields.agtron}, ${fields.process},
         ${fields.roast_date}, ${fields.reference_price}, ${fields.stock}, 
-        ${fields.description}
+        ${fields.description}, ${imageUrl}
       ) RETURNING *
     `;
     return res.status(201).json(result[0]);
@@ -226,6 +243,8 @@ async function updateBean(req: VercelRequest, res: VercelResponse, userId: strin
   if (!fields.name || !fields.name.trim()) {
     throw new ApiError(400, 'VALIDATION_ERROR', '咖啡豆名称不能为空');
   }
+
+  const imageUrlField = parseImageUrlField(req.body);
 
   await ensureActiveBeanExists(id, userId);
 
@@ -252,27 +271,50 @@ async function updateBean(req: VercelRequest, res: VercelResponse, userId: strin
   }
 
   try {
-    const result = await sql`
-      UPDATE coffee_beans SET
-        name = ${fields.name},
-        origin_country = ${fields.origin_country},
-        origin_region = ${fields.origin_region},
-        origin = ${fields.origin},
-        brand_roaster = ${fields.brand_roaster},
-        producer = ${fields.producer},
-        altitude = ${fields.altitude},
-        variety = ${fields.variety},
-        flavor_notes = ${fields.flavor_notes},
-        roast_level = ${fields.roast_level},
-        agtron = ${fields.agtron},
-        process = ${fields.process},
-        roast_date = ${fields.roast_date},
-        reference_price = ${fields.reference_price},
-        description = ${fields.description},
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = ${id} AND user_id = ${userId} AND deleted_at IS NULL
-      RETURNING *
-    `;
+    const result = imageUrlField.present
+      ? await sql`
+          UPDATE coffee_beans SET
+            name = ${fields.name},
+            origin_country = ${fields.origin_country},
+            origin_region = ${fields.origin_region},
+            origin = ${fields.origin},
+            brand_roaster = ${fields.brand_roaster},
+            producer = ${fields.producer},
+            altitude = ${fields.altitude},
+            variety = ${fields.variety},
+            flavor_notes = ${fields.flavor_notes},
+            roast_level = ${fields.roast_level},
+            agtron = ${fields.agtron},
+            process = ${fields.process},
+            roast_date = ${fields.roast_date},
+            reference_price = ${fields.reference_price},
+            description = ${fields.description},
+            image_url = ${imageUrlField.value},
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ${id} AND user_id = ${userId} AND deleted_at IS NULL
+          RETURNING *
+        `
+      : await sql`
+          UPDATE coffee_beans SET
+            name = ${fields.name},
+            origin_country = ${fields.origin_country},
+            origin_region = ${fields.origin_region},
+            origin = ${fields.origin},
+            brand_roaster = ${fields.brand_roaster},
+            producer = ${fields.producer},
+            altitude = ${fields.altitude},
+            variety = ${fields.variety},
+            flavor_notes = ${fields.flavor_notes},
+            roast_level = ${fields.roast_level},
+            agtron = ${fields.agtron},
+            process = ${fields.process},
+            roast_date = ${fields.roast_date},
+            reference_price = ${fields.reference_price},
+            description = ${fields.description},
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ${id} AND user_id = ${userId} AND deleted_at IS NULL
+          RETURNING *
+        `;
 
     if (result.length === 0) {
       throw new ApiError(409, 'BEAN_DELETED', '该咖啡豆已删除，无法继续操作');

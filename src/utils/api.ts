@@ -1,7 +1,50 @@
-import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDaily, StatsDepleted, StatsMonthly, StatsType, ApiToken, CreatedApiToken } from '../types';
+import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDaily, StatsDepleted, StatsMonthly, StatsType, ApiToken, CreatedApiToken, BeanImagePayload, BeanRecognizeResponse, BeanImageUploadResponse } from '../types';
 import { handleApiResponse, ApiError } from './error';
 
 const API_BASE = '/api';
+const RECOGNITION_TIMEOUT_MS = 35000;
+const IMAGE_UPLOAD_TIMEOUT_MS = 35000;
+
+/**
+ * 带超时与外部取消信号的 fetch 封装。
+ * - 超时抛 408 REQUEST_TIMEOUT
+ * - 调用方主动取消抛 0 REQUEST_CANCELLED
+ * - 网络失败抛 0 NETWORK_ERROR
+ */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  options: { timeoutMs: number; timeoutMessage: string; signal?: AbortSignal }
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, options.timeoutMs);
+
+  const externalSignal = options.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error: any) {
+    if (externalSignal?.aborted) {
+      throw new ApiError(0, 'REQUEST_CANCELLED', '已取消');
+    }
+    if (timedOut) {
+      throw new ApiError(408, 'REQUEST_TIMEOUT', options.timeoutMessage);
+    }
+    throw new ApiError(0, 'NETWORK_ERROR', '网络错误，请检查连接后重试');
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
 
 function getAuthHeaders(): HeadersInit {
   const token = uni.getStorageSync('auth_token');
@@ -120,6 +163,47 @@ export const api = {
       body: JSON.stringify(bean),
     });
     return handleApiResponse<CoffeeBean>(res);
+  },
+
+  // AI 识图：识别豆袋（JWT-only，前端 35s 超时，可外部取消）
+  async recognizeBean(
+    payload: BeanImagePayload,
+    options: { signal?: AbortSignal; timeoutMs?: number } = {}
+  ): Promise<BeanRecognizeResponse> {
+    const res = await fetchWithTimeout(
+      `${API_BASE}/beans/recognize`,
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      },
+      {
+        timeoutMs: options.timeoutMs ?? RECOGNITION_TIMEOUT_MS,
+        timeoutMessage: '识别超时，请重试或手动填写',
+        signal: options.signal,
+      }
+    );
+    return handleApiResponse<BeanRecognizeResponse>(res);
+  },
+
+  // 保存豆袋图片到 Blob（JWT-only，与识图共用每日限额）
+  async uploadBeanImage(
+    payload: BeanImagePayload,
+    options: { timeoutMs?: number } = {}
+  ): Promise<BeanImageUploadResponse> {
+    const res = await fetchWithTimeout(
+      `${API_BASE}/beans/image`,
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      },
+      {
+        timeoutMs: options.timeoutMs ?? IMAGE_UPLOAD_TIMEOUT_MS,
+        timeoutMessage: '图片上传超时，请重试保存',
+      }
+    );
+    return handleApiResponse<BeanImageUploadResponse>(res);
   },
 
   async deleteBean(id: string): Promise<void> {

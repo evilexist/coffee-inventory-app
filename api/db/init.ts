@@ -12,7 +12,8 @@ const BUSINESS_SCHEMA: Record<string, string[]> = {
   coffee_beans: [
     'id', 'user_id', 'name', 'origin_country', 'origin_region', 'origin', 'brand_roaster',
     'producer', 'altitude', 'variety', 'flavor_notes', 'roast_level', 'agtron', 'process',
-    'roast_date', 'reference_price', 'initial_weight', 'stock', 'description', 'deleted_at', 'created_at', 'updated_at'
+    'roast_date', 'reference_price', 'initial_weight', 'stock', 'description', 'image_url',
+    'deleted_at', 'created_at', 'updated_at'
   ],
   inventory_logs: ['id', 'user_id', 'bean_id', 'name', 'type', 'amount', 'date', 'roast_date', 'note', 'created_at'],
   tasting_records: [
@@ -22,9 +23,15 @@ const BUSINESS_SCHEMA: Record<string, string[]> = {
   ]
 };
 
+const AI_SCHEMA: Record<string, string[]> = {
+  ai_recognition_usage: ['user_id', 'usage_date', 'count', 'updated_at']
+};
+
 const MIGRATION_007 = 'db/migrations/007_reconcile_current_schema.sql';
 const MIGRATION_009 = 'db/migrations/009_add_initial_weight_to_coffee_beans.sql';
 const MIGRATION_010 = 'db/migrations/010_create_api_tokens.sql';
+const MIGRATION_011 = 'db/migrations/011_add_image_url_to_coffee_beans.sql';
+const MIGRATION_012 = 'db/migrations/012_create_ai_recognition_usage.sql';
 
 function getMigrationFilesForMissing(missing: Array<{ table: string; columns: string[] }>): string[] {
   const files = new Set<string>();
@@ -33,10 +40,15 @@ function getMigrationFilesForMissing(missing: Array<{ table: string; columns: st
       files.add(MIGRATION_010);
       continue;
     }
-    if (item.table === 'coffee_beans' && item.columns.includes('initial_weight')) {
-      const otherMissing = item.columns.filter(column => column !== 'initial_weight');
-      if (otherMissing.length > 0) files.add(MIGRATION_007);
-      files.add(MIGRATION_009);
+    if (item.table === 'ai_recognition_usage') {
+      files.add(MIGRATION_012);
+      continue;
+    }
+    if (item.table === 'coffee_beans') {
+      const knownColumns = ['initial_weight', 'image_url'];
+      if (item.columns.includes('initial_weight')) files.add(MIGRATION_009);
+      if (item.columns.includes('image_url')) files.add(MIGRATION_011);
+      if (item.columns.some(column => !knownColumns.includes(column))) files.add(MIGRATION_007);
       continue;
     }
     files.add(MIGRATION_007);
@@ -47,7 +59,8 @@ function getMigrationFilesForMissing(missing: Array<{ table: string; columns: st
 const schemaValidationState = {
   auth: false,
   business: false,
-  application: false
+  application: false,
+  ai: false
 };
 
 async function getTableColumns(tableName: string): Promise<Set<string>> {
@@ -96,6 +109,10 @@ export async function ensureBusinessSchemaReady(): Promise<void> {
   await ensureSchemaReady(BUSINESS_SCHEMA, 'business');
 }
 
+export async function ensureAiSchemaReady(): Promise<void> {
+  await ensureSchemaReady(AI_SCHEMA, 'ai');
+}
+
 export async function ensureApplicationSchemaReady(): Promise<void> {
-  await ensureSchemaReady({ ...AUTH_SCHEMA, ...BUSINESS_SCHEMA }, 'application');
+  await ensureSchemaReady({ ...AUTH_SCHEMA, ...BUSINESS_SCHEMA, ...AI_SCHEMA }, 'application');
 }

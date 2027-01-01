@@ -26,6 +26,8 @@ export interface FakeBean {
   stock: number;
   deleted_at: Date | null;
   created_at: Date;
+  image_url?: string | null;
+  [key: string]: any;
 }
 
 export function hashToken(token: string): string {
@@ -53,6 +55,7 @@ export function createFakeDb(options: { now?: Date } = {}) {
     beans: [] as FakeBean[],
     inventoryLogs: [] as any[],
     tastingRecords: [] as any[],
+    aiUsage: [] as Array<{ user_id: string; usage_date: string; count: number; updated_at: Date }>,
     queries: [] as Array<{ text: string; values: any[] }>,
     failNextTokenUpdate: false,
     tokenUpdateGate: null as Promise<void> | null
@@ -187,6 +190,48 @@ export function createFakeDb(options: { now?: Date } = {}) {
       return token ? [snapshot(token)] : [];
     }
 
+    // AI 识图/图片上传共享每日限额（单条 CTE 语句）
+    if (text.includes('pg_advisory_xact_lock') && text.includes('ai_recognition_usage')) {
+      const userId = values[0];
+      const dailyLimit = Number(values[2]);
+      const globalLimit = Number(values[3]);
+      const date = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(state.now);
+      const userRow = state.aiUsage.find(
+        row => row.user_id === userId && row.usage_date === date
+      );
+      const userCount = userRow ? userRow.count : 0;
+      const globalCount = state.aiUsage
+        .filter(row => row.usage_date === date)
+        .reduce((sum, row) => sum + row.count, 0);
+      if (userCount < dailyLimit && globalCount < globalLimit) {
+        if (userRow) {
+          userRow.count += 1;
+          userRow.updated_at = new Date(state.now);
+        } else {
+          state.aiUsage.push({
+            user_id: userId,
+            usage_date: date,
+            count: 1,
+            updated_at: new Date(state.now)
+          });
+        }
+        return [{ user_count: userCount, global_count: globalCount, new_count: userCount + 1 }];
+      }
+      return [{ user_count: userCount, global_count: globalCount, new_count: null }];
+    }
+
+    // 业务表：ensureActiveBeanExists
+    if (text.startsWith('select deleted_at from coffee_beans where id = ?')) {
+      const [id, userId] = values;
+      const bean = state.beans.find(row => row.id === id && row.user_id === userId);
+      return bean ? [{ deleted_at: bean.deleted_at }] : [];
+    }
+
     // 业务表：咖啡豆数量
     if (text.startsWith('select count(*) as total from coffee_beans')) {
       const userId = values[0];
@@ -226,23 +271,60 @@ export function createFakeDb(options: { now?: Date } = {}) {
         .map(snapshot);
     }
 
-    // 业务表：新增咖啡豆（非 CTE，stock=0）
-    if (text.startsWith('insert into coffee_beans')) {
-      const row = {
+    // 业务表：新增咖啡豆（CTE，stock>0）
+    if (text.includes('with inserted_bean as (')) {
+      const row: FakeBean = {
         id: values[0],
         user_id: values[1],
         name: values[2],
-        stock: values[16]
-      };
-      state.beans.push({
-        id: row.id,
-        user_id: row.user_id,
-        name: row.name,
-        stock: row.stock,
+        stock: values[16],
+        image_url: values[19] ?? null,
         deleted_at: null,
         created_at: new Date(state.now)
+      };
+      state.beans.push(row);
+      state.inventoryLogs.push({
+        id: values[20],
+        user_id: values[21],
+        bean_id: values[22],
+        type: 'IN',
+        amount: values[23],
+        date: values[24],
+        roast_date: values[25]
       });
-      return [row];
+      return [snapshot(row)];
+    }
+
+    // 业务表：新增咖啡豆（非 CTE，stock=0）
+    if (text.startsWith('insert into coffee_beans')) {
+      const row: FakeBean = {
+        id: values[0],
+        user_id: values[1],
+        name: values[2],
+        stock: values[16],
+        description: values[17],
+        image_url: values[18] ?? null,
+        deleted_at: null,
+        created_at: new Date(state.now)
+      };
+      state.beans.push(row);
+      return [snapshot(row)];
+    }
+
+    // 业务表：更新咖啡豆（不含库存原子更新）
+    if (text.startsWith('update coffee_beans set') && !text.includes('stock = stock')) {
+      const id = values[values.length - 2];
+      const userId = values[values.length - 1];
+      const bean = state.beans.find(
+        row => row.id === id && row.user_id === userId && row.deleted_at === null
+      );
+      if (!bean) return [];
+      bean.name = values[0];
+      bean.description = values[14];
+      if (text.includes('image_url = ?')) {
+        bean.image_url = values[15] ?? null;
+      }
+      return [snapshot(bean)];
     }
 
     // 业务表：出入库计数

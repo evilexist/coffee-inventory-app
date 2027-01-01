@@ -24,10 +24,81 @@ export interface CoffeeBean {
   initialWeight?: number; // 建豆时这一批的初始重量（克），与当前库存 stock 不同
   stock: number; // in grams
   description?: string;
+  imageUrl?: string; // 豆袋图片 URL（本期只保存不展示）
   deletedAt?: string;
   // 同步状态字段（仅前端使用，不发送到服务器）
   _synced?: boolean;
   _syncError?: string;
+}
+
+// AI 识图相关
+export type RecognitionField =
+  | 'name'
+  | 'brandRoaster'
+  | 'originCountry'
+  | 'originRegion'
+  | 'producer'
+  | 'altitude'
+  | 'variety'
+  | 'process'
+  | 'processCustom'
+  | 'roastLevel'
+  | 'agtron'
+  | 'roastDate'
+  | 'flavorNotes'
+  | 'bagWeightGrams'
+  | 'notes';
+
+export interface BeanRecognitionData {
+  name: string | null;
+  brandRoaster: string | null;
+  originCountry: string | null;
+  originRegion: string | null;
+  producer: string | null;
+  altitude: string | null;
+  variety: string | null;
+  process: string | null;
+  processCustom: string | null;
+  roastLevel: string | null;
+  agtron: number | null;
+  roastDate: string | null;
+  flavorNotes: string[];
+  bagWeightGrams: number | null;
+  notes: string | null;
+  confidence: Record<RecognitionField, number>;
+  rawText: string;
+  warnings: string[];
+}
+
+export interface BeanRecognizeResponse {
+  success: boolean;
+  model: string;
+  fallbackUsed: boolean;
+  latencyMs: number;
+  data: BeanRecognitionData;
+}
+
+export interface BeanImageUploadResponse {
+  success: boolean;
+  imageUrl: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export type BeanImageMimeType = 'image/jpeg' | 'image/png';
+
+export interface BeanImagePayload {
+  imageBase64: string;
+  imageMimeType: BeanImageMimeType;
+}
+
+export interface PreparedBeanImage {
+  base64: string;
+  mimeType: 'image/jpeg';
+  sizeBytes: number;
+  width: number;
+  height: number;
+  previewUrl: string;
 }
 
 export interface InventoryLog {

@@ -40,6 +40,7 @@ const FULL_BEANS_COLUMNS = [
   'initial_weight',
   'stock',
   'description',
+  'image_url',
   'deleted_at',
   'created_at',
   'updated_at'
@@ -135,13 +136,46 @@ describe('api/db/init schema validation migration hints', () => {
     expect(message).not.toContain('db/migrations/010_create_api_tokens.sql');
   });
 
-  it('reports both 010 and 007 when api_tokens and an old table are missing', async () => {
+  it('points missing coffee_beans.image_url to migration 011 only', async () => {
+    const { ensureBusinessSchemaReady } = setupSchema({
+      coffee_beans: FULL_BEANS_COLUMNS.filter(column => column !== 'image_url'),
+      inventory_logs: FULL_INVENTORY_COLUMNS,
+      tasting_records: FULL_TASTING_COLUMNS
+    });
+
+    let message = '';
+    try {
+      await ensureBusinessSchemaReady();
+    } catch (error: any) {
+      message = error.message;
+    }
+    expect(message).toContain('db/migrations/011_add_image_url_to_coffee_beans.sql');
+    expect(message).not.toContain('db/migrations/007_reconcile_current_schema.sql');
+  });
+
+  it('points missing ai_recognition_usage to migration 012 only', async () => {
+    const { ensureAiSchemaReady } = setupSchema({
+      ai_recognition_usage: []
+    });
+
+    let message = '';
+    try {
+      await ensureAiSchemaReady();
+    } catch (error: any) {
+      message = error.message;
+    }
+    expect(message).toContain('db/migrations/012_create_ai_recognition_usage.sql');
+    expect(message).not.toContain('db/migrations/007_reconcile_current_schema.sql');
+  });
+
+  it('reports 010, 012 and 007 when multiple schemas are missing', async () => {
     const { ensureApplicationSchemaReady } = setupSchema({
       users: FULL_AUTH_COLUMNS,
       api_tokens: [],
       coffee_beans: FULL_BEANS_COLUMNS,
       inventory_logs: [],
-      tasting_records: FULL_TASTING_COLUMNS
+      tasting_records: FULL_TASTING_COLUMNS,
+      ai_recognition_usage: []
     });
 
     let message = '';
@@ -151,6 +185,20 @@ describe('api/db/init schema validation migration hints', () => {
       message = error.message;
     }
     expect(message).toContain('db/migrations/010_create_api_tokens.sql');
+    expect(message).toContain('db/migrations/012_create_ai_recognition_usage.sql');
     expect(message).toContain('db/migrations/007_reconcile_current_schema.sql');
+  });
+
+  it('passes when all schemas including image_url and ai_recognition_usage exist', async () => {
+    const { ensureApplicationSchemaReady, ensureAiSchemaReady } = setupSchema({
+      users: FULL_AUTH_COLUMNS,
+      api_tokens: ['id', 'user_id', 'name', 'token_hash', 'token_prefix', 'created_at', 'last_used_at', 'expires_at', 'revoked_at'],
+      coffee_beans: FULL_BEANS_COLUMNS,
+      inventory_logs: FULL_INVENTORY_COLUMNS,
+      tasting_records: FULL_TASTING_COLUMNS,
+      ai_recognition_usage: ['user_id', 'usage_date', 'count', 'updated_at']
+    });
+    await expect(ensureApplicationSchemaReady()).resolves.toBeUndefined();
+    await expect(ensureAiSchemaReady()).resolves.toBeUndefined();
   });
 });

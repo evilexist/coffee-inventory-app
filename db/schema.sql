@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS coffee_beans (
   initial_weight DECIMAL(10,2) CHECK (initial_weight IS NULL OR initial_weight > 0),
   stock DECIMAL(10,2) DEFAULT 0,
   description TEXT,
+  image_url TEXT,
   deleted_at TIMESTAMP,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -103,3 +104,15 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_api_tokens_user_id ON api_tokens(user_id);
+
+-- AI 识图与图片上传每日限额计数表（Asia/Shanghai 自然日；识图与图片上传共享同一计数）
+CREATE TABLE IF NOT EXISTS ai_recognition_usage (
+  user_id VARCHAR(36) NOT NULL,
+  usage_date DATE NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0),
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, usage_date),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_recognition_usage_date ON ai_recognition_usage(usage_date);

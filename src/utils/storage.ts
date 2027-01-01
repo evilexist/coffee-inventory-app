@@ -364,7 +364,7 @@ const normalizeOptionalNumber = (value: unknown) => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-const normalizeCoffeeBean = (raw: any): CoffeeBean => {
+export const normalizeCoffeeBean = (raw: any): CoffeeBean => {
   const flavorNotes = normalizeString(raw?.flavor_notes || raw?.flavorNotes);
   const description = normalizeString(raw?.description);
   const brandRoaster = normalizeString(raw?.brand_roaster || raw?.brandRoaster) || normalizeString(raw?.roaster);
@@ -392,6 +392,7 @@ const normalizeCoffeeBean = (raw: any): CoffeeBean => {
     initialWeight: normalizeOptionalNumber(raw?.initial_weight ?? raw?.initialWeight),
     stock: Math.round(normalizeNumber(raw?.stock) || 0),
     description,
+    imageUrl: normalizeString(raw?.image_url || raw?.imageUrl) || undefined,
     deletedAt: normalizeString(raw?.deleted_at || raw?.deletedAt) || undefined
   };
 };
