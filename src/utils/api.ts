@@ -1,9 +1,10 @@
-import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDaily, StatsDepleted, StatsMonthly, StatsType, ApiToken, CreatedApiToken, BeanImagePayload, BeanRecognizeResponse, BeanImageUploadResponse } from '../types';
+import { CoffeeBean, InventoryLog, TastingRecord, StatsAll, StatsCountry, StatsDaily, StatsDepleted, StatsMonthly, StatsType, ApiToken, CreatedApiToken, BeanImagePayload, BeanRecognizeResponse, BeanImageUploadResponse, BeanQuotaResponse } from '../types';
 import { handleApiResponse, ApiError } from './error';
 
 const API_BASE = '/api';
 const RECOGNITION_TIMEOUT_MS = 35000;
 const IMAGE_UPLOAD_TIMEOUT_MS = 35000;
+const QUOTA_TIMEOUT_MS = 10000;
 
 /**
  * 带超时与外部取消信号的 fetch 封装。
@@ -163,6 +164,25 @@ export const api = {
       body: JSON.stringify(bean),
     });
     return handleApiResponse<CoffeeBean>(res);
+  },
+
+  // AI 识图额度：查询今日剩余识图与图片上传共享次数（JWT-only）
+  async getRecognitionQuota(
+    options: { timeoutMs?: number; signal?: AbortSignal } = {}
+  ): Promise<BeanQuotaResponse> {
+    const res = await fetchWithTimeout(
+      `${API_BASE}/beans/recognize`,
+      {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      },
+      {
+        timeoutMs: options.timeoutMs ?? QUOTA_TIMEOUT_MS,
+        timeoutMessage: '获取识图额度超时',
+        signal: options.signal,
+      }
+    );
+    return handleApiResponse<BeanQuotaResponse>(res);
   },
 
   // AI 识图：识别豆袋（JWT-only，前端 35s 超时，可外部取消）

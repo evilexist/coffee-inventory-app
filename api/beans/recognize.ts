@@ -9,7 +9,7 @@ import {
   isAiConfigured,
   recognizeBeanImage
 } from '../../shared/bean-recognition';
-import { consumeAiQuota } from '../../shared/ai-quota';
+import { consumeAiQuota, getAiQuotaStatus } from '../../shared/ai-quota';
 
 export const config = {
   maxDuration: 30
@@ -18,7 +18,7 @@ export const config = {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
 
-  if (req.method !== 'POST') {
+  if (req.method !== 'POST' && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed', error_code: 'METHOD_NOT_ALLOWED' });
   }
 
@@ -27,6 +27,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     await ensureAiSchemaReady();
+
+    // GET：查询今日识图与图片上传共享额度（不消费额度，供 H5 拍豆袋区块展示）
+    if (req.method === 'GET') {
+      const quota = await getAiQuotaStatus(sql, userId);
+      return res.status(200).json({ success: true, quota });
+    }
 
     const image = decodeImagePayload(req.body);
 

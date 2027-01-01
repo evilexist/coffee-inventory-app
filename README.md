@@ -58,6 +58,10 @@
 > v1.0.55:新增只读访问令牌（Auth Token）。数据库迁移 `010_create_api_tokens.sql` 新建 `api_tokens` 表（仅存 SHA-256 哈希与前 12 字符前缀，`expires_at` 为空表示永不过期）；「我的 → 访问 → 令牌管理」可创建（明文仅显示一次，可复制令牌与「复制给 Agent 的连接指令」）、查看与吊销令牌；四个数据接口允许只读令牌 GET、非 GET 返回 403 `READ_ONLY_TOKEN`，令牌管理接口与 verify-token 拒绝只读令牌并返回 403 `TOKEN_NOT_ALLOWED`；删除调试端点 `api/test.ts`、`api/simple-test.ts` 及本地对应路由，`api/` Function 数降至 11。
 - 2027年1月1日 部署1次
 > v1.0.56:清理历史遗留：删除本地 Express 后端 `server.js`（移除 `express`、`cors` 依赖与 `vite.config.ts` 的 `/api` 本地代理，本地仅用于前端页面调试，验收统一以线上为准）、未使用的 `vue-i18n`、`api/ping.ts`（`api/` Function 数降至 10）、假脚本 `test:mp-weixin`、根目录 `prototype.html`、`documents/prototypes/readonly-token/` 与已确认无可回填数据的一次性回填脚本；统一移除 API 的 CORS 响应头与 OPTIONS 分支（同源 H5 不需要跨域）；删除 `.vercel/project.json` 并将 `.vercel/` 加入 `.gitignore`；`package.json` 声明 `engines.node` 为 `24.x`。`documents/Local_Setup_Guide_20260329.md` 与功能地图按拍板暂不处理。
+- 2027年1月1日 部署1次
+> v1.0.56 新增功能:上线 H5 豆袋识图录入与豆袋图片保存。新增 `POST /api/beans/recognize`（Gemini 主路 + OpenRouter 备路、12 秒切换、总超时 25 秒）与 `POST /api/beans/image`（Vercel Blob Public + OIDC 上传，不显示图片只保存 URL），新增 `GET /api/beans/recognize` 查询额度；两个 Function 共用 `ai_recognition_usage` 每日限额（默认每用户 20 次、全局 100 次，Asia/Shanghai 自然日）；生产库与开发库已执行幂等迁移 `011_add_image_url_to_coffee_beans.sql`、`012_create_ai_recognition_usage.sql`；`api/` Function 数 12/12。
+- 2027年1月1日 部署1次
+> v1.0.57:修复线上反馈：识图 `agtron` 兼容 `#95 Light` / `Agtron: 95` 等标签文本并规范化为 0–100 数字；包装中英文主标题并存时提示词要求 `name` 优先完整中文主标题；拍豆袋识别区块显示今日剩余识图与图片上传共享额度，识别/上传结束后自动刷新（失败可重试，不新增 Function）。
 
 
 
@@ -302,7 +306,8 @@ npm run verify
 ### AI 识图与豆袋图片接口
 两个接口仅接受登录 JWT（不接受只读访问令牌，返回 403 `TOKEN_NOT_ALLOWED`），响应 `Cache-Control: no-store`，不设置 CORS，Function `maxDuration: 30`。请求体为 `{ "imageBase64": "...", "imageMimeType": "image/jpeg" | "image/png" }`（前端发送不带 data URL 前缀；后端兼容 data URL 前缀且 MIME 必须与 `imageMimeType` 一致；单图解码后不超过 2MB，JPEG/PNG 按文件头校验）。
 
-- `POST /api/beans/recognize` - 识别豆袋并返回结构化字段（`success`、`model`、`fallbackUsed`、`latencyMs`、`data`）。主模型 Gemini 超时 12 秒切备路 OpenRouter 免费视觉模型，总超时 25 秒；前端超时 35 秒可取消。`data` 含豆名、品牌/烘焙者、产地国/产区、生产者、海拔、豆种、处理法（`process` 五选一，带修饰词归「其他」并完整写入 `processCustom`）、烘焙度、Agtron、烘焙日期、风味描述、包装净重（转克）、备注、逐字段 `confidence`、`rawText` 与 `warnings`。
+- `POST /api/beans/recognize` - 识别豆袋并返回结构化字段（`success`、`model`、`fallbackUsed`、`latencyMs`、`data`）。主模型 Gemini 超时 12 秒切备路 OpenRouter 免费视觉模型，总超时 25 秒；前端超时 35 秒可取消。`data` 含豆名（包装中英文主标题并存时优先完整中文主标题）、品牌/烘焙者、产地国/产区、生产者、海拔、豆种、处理法（`process` 五选一，带修饰词归「其他」并完整写入 `processCustom`）、烘焙度、Agtron（兼容 `#95 Light` 等标签文本并规范化为 0-100 数字）、烘焙日期、风味描述、包装净重（转克）、备注、逐字段 `confidence`、`rawText` 与 `warnings`。
+- `GET /api/beans/recognize` - 查询当前用户今日识图与图片上传共享额度（不消费额度），返回 `{ success, quota: { dailyLimit, globalLimit, userUsed, globalUsed, userRemaining, globalRemaining, remaining } }`，其中 `remaining` 为用户额度与全局额度中较小的一项。H5 拍豆袋识别区块会展示「今日剩余 N 次」，识别/上传结束后自动刷新。
 - `POST /api/beans/image` - 上传已压缩的豆袋图片到 Vercel Blob（Public、路径 `beans/YYYY-MM-DD/<uuid>.jpg|png`，日期按 Asia/Shanghai，文件名随机 UUID，不含用户 id 与豆名），返回 `success`、`imageUrl`、`mimeType`、`sizeBytes`。不做二次识别、不压缩。
 - 限流：两接口共用 `ai_recognition_usage` 每日计数（Asia/Shanghai 自然日），默认每用户 20 次、全局 100 次，可用 `AI_DAILY_LIMIT` / `AI_GLOBAL_DAILY_LIMIT` 调整。后端先占用额度再调用模型/上传，成功或失败都计数；超限返回 429 `DAILY_LIMIT_EXCEEDED` / `GLOBAL_LIMIT_EXCEEDED`。
 - 常见错误码：`INVALID_IMAGE_PAYLOAD`、`UNSUPPORTED_IMAGE_TYPE`（400）、`DAILY_LIMIT_EXCEEDED` / `GLOBAL_LIMIT_EXCEEDED`（429）、`MODEL_RATE_LIMITED`（429，带 `Retry-After` 响应头）、`MODEL_TIMEOUT`（504）、`INVALID_MODEL_RESPONSE` / `ALL_MODELS_FAILED`（502）、`AI_NOT_CONFIGURED` / `BLOB_NOT_CONFIGURED`（500）。

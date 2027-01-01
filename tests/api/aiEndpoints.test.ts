@@ -35,7 +35,7 @@ const MODEL_DATA = {
   process: '其他',
   processCustom: '双重发酵水洗',
   roastLevel: '浅度烘焙',
-  agtron: 95,
+  agtron: '#95 Light',
   roastDate: '2026-12-29',
   flavorNotes: ['茉莉'],
   bagWeightGrams: 100,
@@ -124,8 +124,54 @@ function mockGeminiOk() {
   });
 }
 
+describe('GET /api/beans/recognize quota', () => {
+  it('requires JWT and returns today quota without consuming it', async () => {
+    const noAuth = await invoke(recognizeHandler, { method: 'GET', authorization: null });
+    expect(noAuth.statusCode).toBe(401);
+
+    db.aiUsage.push(
+      { user_id: USER.id, usage_date: '2026-12-26', count: 3, updated_at: new Date(db.now) },
+      { user_id: 'other-user', usage_date: '2026-12-26', count: 4, updated_at: new Date(db.now) },
+      { user_id: USER.id, usage_date: '2026-12-25', count: 99, updated_at: new Date(db.now) }
+    );
+    const res = await invoke(recognizeHandler, { method: 'GET' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({
+      success: true,
+      quota: {
+        dailyLimit: 20,
+        globalLimit: 100,
+        userUsed: 3,
+        globalUsed: 7,
+        userRemaining: 17,
+        globalRemaining: 93,
+        remaining: 17
+      }
+    });
+    expect(db.aiUsage[0].count).toBe(3);
+    expect((global.fetch as jest.Mock)).not.toHaveBeenCalled();
+  });
+
+  it('reports global remaining when it is lower than user remaining', async () => {
+    db.aiUsage.push(
+      { user_id: USER.id, usage_date: '2026-12-26', count: 2, updated_at: new Date(db.now) },
+      { user_id: 'other-user', usage_date: '2026-12-26', count: 98, updated_at: new Date(db.now) }
+    );
+    const res = await invoke(recognizeHandler, { method: 'GET' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.quota).toMatchObject({
+      userUsed: 2,
+      globalUsed: 100,
+      userRemaining: 18,
+      globalRemaining: 0,
+      remaining: 0
+    });
+  });
+});
+
 describe('POST /api/beans/recognize', () => {
-  it('requires JWT and POST', async () => {
+  it('requires JWT and rejects unsupported methods', async () => {
     const noAuth = await invoke(recognizeHandler, {
       authorization: null,
       body: { imageBase64: JPEG_BASE64, imageMimeType: 'image/jpeg' }
@@ -147,9 +193,9 @@ describe('POST /api/beans/recognize', () => {
     expect(readOnlyValid.statusCode).toBe(403);
     expect(readOnlyValid.body.error_code).toBe('TOKEN_NOT_ALLOWED');
 
-    const getReq = await invoke(recognizeHandler, { method: 'GET' });
-    expect(getReq.statusCode).toBe(405);
-    expect(getReq.body.error_code).toBe('METHOD_NOT_ALLOWED');
+    const putReq = await invoke(recognizeHandler, { method: 'PUT' });
+    expect(putReq.statusCode).toBe(405);
+    expect(putReq.body.error_code).toBe('METHOD_NOT_ALLOWED');
   });
 
   it('rejects invalid payload before consuming quota', async () => {
@@ -185,6 +231,7 @@ describe('POST /api/beans/recognize', () => {
     expect(res.body.data.name).toBe(MODEL_DATA.name);
     expect(res.body.data.process).toBe('其他');
     expect(res.body.data.processCustom).toBe('双重发酵水洗');
+    expect(res.body.data.agtron).toBe(95);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
     expect(db.aiUsage).toHaveLength(1);

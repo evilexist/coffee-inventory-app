@@ -190,6 +190,29 @@ export function createFakeDb(options: { now?: Date } = {}) {
       return token ? [snapshot(token)] : [];
     }
 
+    // AI 识图/图片上传每日限额：只读查询今日剩余额度
+    if (
+      text.includes('ai_recognition_usage') &&
+      text.includes('as user_count') &&
+      text.includes('as global_count') &&
+      !text.includes('pg_advisory_xact_lock')
+    ) {
+      const userId = values[0];
+      const date = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(state.now);
+      const userRow = state.aiUsage.find(
+        row => row.user_id === userId && row.usage_date === date
+      );
+      const globalCount = state.aiUsage
+        .filter(row => row.usage_date === date)
+        .reduce((sum, row) => sum + row.count, 0);
+      return [{ user_count: userRow ? userRow.count : 0, global_count: globalCount }];
+    }
+
     // AI 识图/图片上传共享每日限额（单条 CTE 语句）
     if (text.includes('pg_advisory_xact_lock') && text.includes('ai_recognition_usage')) {
       const userId = values[0];

@@ -1,4 +1,4 @@
-import { consumeAiQuota, getAiQuotaLimits } from '../../shared/ai-quota';
+import { consumeAiQuota, getAiQuotaLimits, getAiQuotaStatus } from '../../shared/ai-quota';
 
 describe('shared/ai-quota', () => {
   it('reads limits from env with defaults and ignores invalid values', () => {
@@ -41,5 +41,51 @@ describe('shared/ai-quota', () => {
       status: 429,
       code: 'GLOBAL_LIMIT_EXCEEDED'
     });
+  });
+
+  it('reads quota status without consuming and computes remaining from user/global limits', async () => {
+    const sql = jest.fn(async () => [{ user_count: 3, global_count: 7 }]);
+    const status = await getAiQuotaStatus(sql as any, 'user-1', {
+      AI_DAILY_LIMIT: '5',
+      AI_GLOBAL_DAILY_LIMIT: '10'
+    } as any);
+    expect(sql).toHaveBeenCalledTimes(1);
+    expect((sql.mock.calls[0] as any[])[1]).toBe('user-1');
+    expect(status).toEqual({
+      dailyLimit: 5,
+      globalLimit: 10,
+      userUsed: 3,
+      globalUsed: 7,
+      userRemaining: 2,
+      globalRemaining: 3,
+      remaining: 2
+    });
+  });
+
+  it('uses the smaller of user and global remaining and never goes negative', async () => {
+    const globalTight = await getAiQuotaStatus(
+      jest.fn(async () => [{ user_count: 1, global_count: 99 }]) as any,
+      'user-1',
+      {} as any
+    );
+    expect(globalTight.remaining).toBe(1);
+    expect(globalTight.userRemaining).toBe(19);
+    expect(globalTight.globalRemaining).toBe(1);
+
+    const exhausted = await getAiQuotaStatus(
+      jest.fn(async () => [{ user_count: 25, global_count: 100 }]) as any,
+      'user-1',
+      {} as any
+    );
+    expect(exhausted.userRemaining).toBe(0);
+    expect(exhausted.globalRemaining).toBe(0);
+    expect(exhausted.remaining).toBe(0);
+
+    const empty = await getAiQuotaStatus(
+      jest.fn(async () => []) as any,
+      'user-1',
+      {} as any
+    );
+    expect(empty).toMatchObject({ userUsed: 0, globalUsed: 0, remaining: 20 });
   });
 });

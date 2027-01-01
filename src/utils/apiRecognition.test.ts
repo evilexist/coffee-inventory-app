@@ -34,6 +34,27 @@ beforeEach(() => {
 });
 
 describe('api.recognizeBean / api.uploadBeanImage', () => {
+  it('gets today quota from GET /api/beans/recognize with auth header', async () => {
+    const quota = {
+      dailyLimit: 20,
+      globalLimit: 100,
+      userUsed: 3,
+      globalUsed: 7,
+      userRemaining: 17,
+      globalRemaining: 93,
+      remaining: 17
+    };
+    (global.fetch as jest.Mock).mockResolvedValue(
+      mockResponse({ success: true, quota }, 200, JSON_HEADER)
+    );
+    const result = await api.getRecognitionQuota();
+    expect(result.quota).toEqual(quota);
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('/api/beans/recognize');
+    expect(init.method).toBe('GET');
+    expect(init.headers.Authorization).toBe('Bearer jwt-token');
+  });
+
   it('posts recognition payload to /api/beans/recognize with auth header', async () => {
     (global.fetch as jest.Mock).mockResolvedValue(
       mockResponse(

@@ -22,6 +22,58 @@ export function getAiQuotaLimits(env: NodeJS.ProcessEnv = process.env): AiQuotaL
   };
 }
 
+export interface AiQuotaStatus extends AiQuotaLimits {
+  userUsed: number;
+  globalUsed: number;
+  userRemaining: number;
+  globalRemaining: number;
+  /** 用户个人额度与全局额度中较小的一项，即当前实际还能使用的次数 */
+  remaining: number;
+}
+
+/**
+ * 读取当前用户当天的识图/图片上传共享额度（不消费额度）。
+ * 按 Asia/Shanghai 自然日统计。
+ */
+export async function getAiQuotaStatus(
+  sql: any,
+  userId: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<AiQuotaStatus> {
+  const { dailyLimit, globalLimit } = getAiQuotaLimits(env);
+  const rows = await sql`
+    WITH today AS (
+      SELECT (NOW() AT TIME ZONE 'Asia/Shanghai')::date AS usage_date
+    )
+    SELECT
+      COALESCE((
+        SELECT u.count
+        FROM ai_recognition_usage u
+        JOIN today t ON u.usage_date = t.usage_date
+        WHERE u.user_id = ${userId}
+      ), 0)::int AS user_count,
+      COALESCE((
+        SELECT SUM(u.count)
+        FROM ai_recognition_usage u
+        JOIN today t ON u.usage_date = t.usage_date
+      ), 0)::int AS global_count
+  `;
+  const row = rows?.[0] || {};
+  const userUsed = Math.max(0, Number(row.user_count ?? 0));
+  const globalUsed = Math.max(0, Number(row.global_count ?? 0));
+  const userRemaining = Math.max(0, dailyLimit - userUsed);
+  const globalRemaining = Math.max(0, globalLimit - globalUsed);
+  return {
+    dailyLimit,
+    globalLimit,
+    userUsed,
+    globalUsed,
+    userRemaining,
+    globalRemaining,
+    remaining: Math.min(userRemaining, globalRemaining)
+  };
+}
+
 /**
  * 原子占用一次识图/图片上传额度。
  * 按 Asia/Shanghai 自然日计数；识别与图片上传共用同一计数与上限。

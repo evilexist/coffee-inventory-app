@@ -73,12 +73,12 @@ export const RECOGNITION_PROMPT = `任务：从咖啡豆包装图片提取可见
 字段规则：
 - 只使用包装上可读、可归属的事实，逐字抄录标签，不按常识规范化地名、人名和品牌拼写（标签印 Lojia 就写 Lojia，不改 Loja）。商家联系地址不是咖啡产地；包装列出的多个规格、产品类别不代表当前这袋的规格或类型。
 - 同一信息同时存在中文和英文时优先中文，只有没有中文时才保留英文。originCountry 用中文国名。不要杜撰品牌官方中文名。
-- name 保留包装醒目的商品名、批次名或主标题，逐字保留包括产季前缀在内的完整主标题，中英文主标题可以一起保留。不要把正文产地、处理法、风味额外拼进名称；名称与结构化字段合理重叠不算重复。无主标题才使用最醒目的可见专名作保守备用名称。
+- name 保留包装醒目的商品名、批次名或主标题，逐字保留包括产季前缀在内的完整主标题。包装同时印有中文和英文主标题时，name 必须填完整中文主标题，不要只填英文主标题，也不要中英文混排；只有没有中文主标题时才填英文。不要把正文产地、处理法、风味额外拼进名称；名称与结构化字段合理重叠不算重复。无主标题才使用最醒目的可见专名作保守备用名称。
 - brandRoaster 使用包装明确的品牌名，明显有中文品牌时优先中文名，完整多词品牌必须保留，不自行缩成首词。生豆商、进口商、供应商不是烘焙商，写入 notes，例如「生豆商：裂豆师」。
 - originCountry 是产地国家，originRegion 是产区或村庄，producer 是庄园、处理站或生产者。庄园/农场与处理站/水洗站不混用，名称含「站」、Station 或 Washing Station 的是处理站，在 producer 里保留原名，不要改写成庄园。
 - variety 写明确品种，74158 等品种编号可写 variety，批次不写 variety，写入 notes。不要仅凭编号或名称覆盖另一个明确品种。
 - process 只用日晒、水洗、蜜处理、湿刨法、其他。标签写明前四项的直接对应；双重发酵水洗、厌氧水洗等带修饰词的处理法归其他，原词完整写入 processCustom 并优先中文原词，不要简化成水洗。process 不是其他时 processCustom 填 null。
-- roastLevel 只用极浅烘焙、浅度烘焙、浅中度烘焙、中度烘焙、中深度烘焙、深烘焙、极深烘焙，按可读标签规范，映射不上填 null，不从深浅、重量猜。agtron 印了就抄原值，没印填 null。
+- roastLevel 只用极浅烘焙、浅度烘焙、浅中度烘焙、中度烘焙、中深度烘焙、深烘焙、极深烘焙，按可读标签规范，映射不上填 null，不从深浅、重量猜。agtron 只填 0-100 的数字（例如标签印 "Agtron #95 Light" 就填 95，不要带 # 或 Light 等文字）；没印或无法确认填 null。
 - roastDate 仅来自可读的烘焙/生产日期，格式 YYYY-MM-DD；缺少可确认的年份或月日、非法日期都不填，不用默认 01-01。
 - bagWeightGrams 以克计填数字，按当前这袋的净含量填，不确定当前规格时填 null。
 - flavorNotes 为字符串数组，只写风味词，不把宣传语当风味。
@@ -296,13 +296,18 @@ function cleanString(value: unknown): string | null {
   return trimmed;
 }
 
-function cleanNumber(value: unknown): number | null {
+// Agtron 标签常写成 "#95 Light" / "Agtron: 95" 等，优先按纯数字解析，否则提取第一个数值。
+function parseAgtron(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const n = Number(value.trim());
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!text) return null;
+  const direct = Number(text);
+  if (Number.isFinite(direct)) return direct;
+  const match = text.match(/\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const n = Number(match[0]);
+  return Number.isFinite(n) ? n : null;
 }
 
 function parseRoastDate(value: unknown, now: Date, warnings: string[]): string | null {
@@ -419,8 +424,10 @@ export function normalizeRecognitionOutput(
     roastLevel = null;
   }
 
-  let agtron = cleanNumber(source.agtron);
-  if (source.agtron === null || source.agtron === undefined || source.agtron === '') {
+  const rawAgtron =
+    typeof source.agtron === 'string' ? source.agtron.trim() : source.agtron;
+  let agtron = parseAgtron(rawAgtron);
+  if (rawAgtron === null || rawAgtron === undefined || rawAgtron === '') {
     agtron = null;
   } else if (agtron === null) {
     warnings.push('agtron 无法解析，已置空');

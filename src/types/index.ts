@@ -78,6 +78,21 @@ export interface BeanRecognizeResponse {
   data: BeanRecognitionData;
 }
 
+export interface BeanRecognitionQuota {
+  dailyLimit: number;
+  globalLimit: number;
+  userUsed: number;
+  globalUsed: number;
+  userRemaining: number;
+  globalRemaining: number;
+  remaining: number;
+}
+
+export interface BeanQuotaResponse {
+  success: boolean;
+  quota: BeanRecognitionQuota;
+}
+
 export interface BeanImageUploadResponse {
   success: boolean;
   imageUrl: string;

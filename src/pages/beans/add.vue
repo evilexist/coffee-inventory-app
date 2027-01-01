@@ -4,6 +4,10 @@
       <!-- #ifdef H5 -->
       <text class="section-title">📷 拍豆袋识别（可选）</text>
       <view class="capture-card">
+        <view v-if="quotaSummary" class="capture-quota" aria-live="polite">
+          <text class="capture-quota-text">{{ quotaSummary }}</text>
+          <text v-if="quotaError" class="capture-quota-retry" @click="refreshQuota">重试</text>
+        </view>
         <view v-if="!state.previewUrl && state.status !== 'preparing'" class="capture-empty">
           <button
             class="btn btn-primary capture-btn"
@@ -359,7 +363,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { storage } from '../../utils/storage';
 import { api } from '../../utils/api';
 import { CoffeeBean } from '../../types';
@@ -379,6 +383,7 @@ import {
   ROAST_LEVELS,
   type BeanFormField
 } from '../../utils/recognitionForm';
+import type { BeanRecognitionQuota } from '../../types';
 
 const roastLevels = [...ROAST_LEVELS];
 const processOptions = [...PROCESS_OPTIONS];
@@ -386,6 +391,45 @@ const processOptions = [...PROCESS_OPTIONS];
 const state = ref(createInitialAddBeanState());
 const showDetails = ref(false);
 let recognitionController: AbortController | null = null;
+
+const quota = ref<BeanRecognitionQuota | null>(null);
+const quotaLoading = ref(false);
+const quotaError = ref('');
+let quotaController: AbortController | null = null;
+
+const refreshQuota = async () => {
+  quotaController?.abort();
+  const controller = new AbortController();
+  quotaController = controller;
+  quotaLoading.value = true;
+  quotaError.value = '';
+  try {
+    const result = await api.getRecognitionQuota({ signal: controller.signal });
+    if (controller.signal.aborted) return;
+    if (result?.quota) quota.value = result.quota;
+  } catch (error: any) {
+    if (controller.signal.aborted || error?.code === 'REQUEST_CANCELLED') return;
+    quotaError.value = '额度获取失败';
+  } finally {
+    if (quotaController === controller) {
+      quotaController = null;
+      quotaLoading.value = false;
+    }
+  }
+};
+
+const quotaSummary = computed(() => {
+  if (quota.value) {
+    const { remaining, dailyLimit } = quota.value;
+    if (remaining <= 0) {
+      return `今日额度已用完（每用户每日 ${dailyLimit} 次，识图与图片上传共用）`;
+    }
+    return `今日剩余 ${remaining} 次（每用户每日 ${dailyLimit} 次，识图与图片上传共用）`;
+  }
+  if (quotaLoading.value) return '今日额度加载中…';
+  if (quotaError.value) return '今日额度获取失败';
+  return '';
+});
 
 const focusName = ref(false);
 const focusBrandRoaster = ref(false);
@@ -530,6 +574,10 @@ const startRecognition = async (requestId: number) => {
     }
   } finally {
     if (recognitionController === controller) recognitionController = null;
+    // 识别无论成功或失败（后端先占额度再调模型）都刷新剩余额度
+    if (!controller.signal.aborted) {
+      void refreshQuota();
+    }
   }
 };
 
@@ -749,6 +797,9 @@ const uploadImageThenCreate = async (baseBean: CoffeeBean) => {
     const message = describeApiError(error, '图片上传失败，请重试保存');
     dispatch({ type: 'UPLOAD_FAILED', error: message });
     uni.showToast({ title: message, icon: 'none' });
+  } finally {
+    // 图片上传与识图共用每日额度，上传结束后刷新剩余次数
+    void refreshQuota();
   }
 };
 
@@ -764,9 +815,17 @@ const save = async () => {
   }
 };
 
+onMounted(() => {
+  // #ifdef H5
+  void refreshQuota();
+  // #endif
+});
+
 onUnmounted(() => {
   recognitionController?.abort();
   recognitionController = null;
+  quotaController?.abort();
+  quotaController = null;
 });
 </script>
 
@@ -787,6 +846,31 @@ onUnmounted(() => {
   border-radius: var(--radius-md);
   padding: var(--space-md);
   margin-bottom: var(--space-xl);
+}
+
+.capture-quota {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.capture-quota-text {
+  flex: 1;
+  font-size: var(--font-size-sm);
+  color: var(--text-subtle);
+  line-height: 1.5;
+}
+
+.capture-quota-retry {
+  font-size: var(--font-size-sm);
+  color: var(--primary);
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
 .capture-empty {

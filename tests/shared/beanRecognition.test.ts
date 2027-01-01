@@ -4,6 +4,7 @@ import {
   normalizeRecognitionOutput,
   recognizeBeanImage,
   RECOGNITION_FIELDS,
+  RECOGNITION_PROMPT,
   type DecodedImagePayload
 } from '../../shared/bean-recognition';
 import { ApiError } from '../../src/utils/error';
@@ -198,6 +199,41 @@ describe('normalizeRecognitionOutput', () => {
     );
     expect(washed.process).toBe('水洗');
     expect(washed.processCustom).toBeNull();
+  });
+
+  it('parses agtron label text like "#95 Light" or "Agtron: 95" into number', () => {
+    const cases: Array<[unknown, number | null]> = [
+      ['#95 Light', 95],
+      ['Agtron: 95', 95],
+      [' 92 ', 92],
+      ['95.5', 95.5],
+      [90, 90],
+      ['', null],
+      ['   ', null],
+      ['unknown', null]
+    ];
+    for (const [input, expected] of cases) {
+      const data = normalizeRecognitionOutput(
+        { ...MODEL_JSON, agtron: input },
+        { now }
+      );
+      expect(data.agtron).toBe(expected);
+    }
+    const parsed = normalizeRecognitionOutput(
+      { ...MODEL_JSON, agtron: '#95 Light' },
+      { now }
+    );
+    expect(parsed.warnings).not.toContain('agtron 无法解析，已置空');
+    const unparsed = normalizeRecognitionOutput(
+      { ...MODEL_JSON, agtron: 'unknown' },
+      { now }
+    );
+    expect(unparsed.warnings).toContain('agtron 无法解析，已置空');
+  });
+
+  it('prompt requires Chinese name when both languages exist and numeric-only agtron', () => {
+    expect(RECOGNITION_PROMPT).toContain('name 必须填完整中文主标题');
+    expect(RECOGNITION_PROMPT).toContain('agtron 只填 0-100 的数字');
   });
 
   it('validates roast level, agtron, date and weight', () => {

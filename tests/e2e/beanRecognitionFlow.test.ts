@@ -47,7 +47,7 @@ const MODEL_DATA = {
   process: '其他',
   processCustom: '双重发酵水洗',
   roastLevel: '浅度烘焙',
-  agtron: 95,
+  agtron: '#95 Light',
   roastDate: '2026-12-29',
   flavorNotes: ['茉莉', '柑橘'],
   bagWeightGrams: 100,
@@ -216,6 +216,9 @@ function buildBeanFromForm(form: BeanFormValues, id = 'e2e-bean-1'): CoffeeBean 
 
 describe('E2E journey: 拍豆袋 -> 识别填表 -> 上传 -> 创建 -> 列表读取', () => {
   it('runs recognition, fills form, uploads image, creates bean and returns normalized imageUrl', async () => {
+    const quotaBefore = await api.getRecognitionQuota();
+    expect(quotaBefore.quota).toMatchObject({ userUsed: 0, remaining: 20 });
+
     let state: AddBeanState = createInitialAddBeanState();
     state = addBeanReducer(state, { type: 'SELECT_IMAGE' });
     state = addBeanReducer(state, {
@@ -241,9 +244,13 @@ describe('E2E journey: 拍豆袋 -> 识别填表 -> 上传 -> 创建 -> 列表�
     expect(state.form.name).toBe('26产季 埃塞 Hurre 74158');
     expect(state.form.process).toBe('其他');
     expect(state.form.processCustom).toBe('双重发酵水洗');
+    expect(state.form.agtron).toBe('95');
     expect(state.form.stock).toBe('100');
     expect(state.form.roastDate).toBe('2026-12-29');
     expect(state.pendingFields).toEqual([]);
+
+    const quotaAfterRecognize = await api.getRecognitionQuota();
+    expect(quotaAfterRecognize.quota).toMatchObject({ userUsed: 1, remaining: 19 });
 
     // 用户手动确认/修改字段
     state = addBeanReducer(state, {
@@ -277,10 +284,18 @@ describe('E2E journey: 拍豆袋 -> 识别填表 -> 上传 -> 创建 -> 列表�
     expect(fetched.data[0].imageUrl).toBe(upload.imageUrl);
     expect(normalizeCoffeeBean(created).imageUrl).toBe(upload.imageUrl);
 
-    // 共享限额：识别 + 上传各计 1 次
+    // 共享限额：识别 + 上传各计 1 次，额度查询可见剩余 18 次
     expect(db.aiUsage).toHaveLength(1);
     expect(db.aiUsage[0].count).toBe(2);
     expect(putMock).toHaveBeenCalledTimes(1);
+    const quotaAfterUpload = await api.getRecognitionQuota();
+    expect(quotaAfterUpload.quota).toMatchObject({
+      dailyLimit: 20,
+      globalLimit: 100,
+      userUsed: 2,
+      globalUsed: 2,
+      remaining: 18
+    });
   });
 
   it('does not block manual entry when recognition fails; removing image saves without uploading', async () => {
