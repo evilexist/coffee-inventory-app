@@ -322,3 +322,20 @@ describe('/api/stats method/auth ordering contract', () => {
     expect(forgedRes.body).toEqual({ error: '无效的认证令牌' });
   });
 });
+
+describe('CORS headers are not added by API handlers', () => {
+  it('does not set Access-Control-* headers on inventory/tasting responses or preflight', async () => {
+    for (const handler of [inventoryHandler, tastingHandler]) {
+      const res = await invoke(handler, { query: { page: '1', limit: '5' } });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['access-control-allow-origin']).toBeUndefined();
+      expect(res.headers['access-control-allow-methods']).toBeUndefined();
+      expect(res.headers['access-control-allow-headers']).toBeUndefined();
+
+      const preflight = await invoke(handler, { method: 'OPTIONS', authorization: null });
+      expect(preflight.headers['access-control-allow-origin']).toBeUndefined();
+      expect(preflight.headers['access-control-allow-methods']).toBeUndefined();
+      expect(preflight.headers['access-control-allow-headers']).toBeUndefined();
+    }
+  });
+});

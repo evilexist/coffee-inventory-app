@@ -52,7 +52,7 @@ coverage/
 .nyc_output/
 
 # Vercel
-.vercel/output
+.vercel/
 
 # 地图文件
 *.map

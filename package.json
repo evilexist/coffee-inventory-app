@@ -1,6 +1,9 @@
 {
   "name": "coffee-inventory-app",
-  "version": "1.0.55",
+  "version": "1.0.56",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "npm run dev:h5",
     "dev:h5": "uni",
@@ -10,8 +13,7 @@
     "build:mp-weixin": "uni build -p mp-weixin",
     "seed:users": "node scripts/seed-users.js",
     "vercel-build": "npm run build:h5",
-    "test:web": "jest",
-    "test:mp-weixin": "jest"
+    "test:web": "jest"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-alpha-3080220230511001",
@@ -21,13 +23,10 @@
     "@dcloudio/uni-mp-weixin": "3.0.0-alpha-3080220230511001",
     "@neondatabase/serverless": "^1.0.2",
     "bcryptjs": "^3.0.3",
-    "cors": "^2.8.5",
     "dotenv": "^17.3.1",
-    "express": "^4.18.2",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.20.0",
-    "vue": "^3.2.47",
-    "vue-i18n": "^9.2.2"
+    "vue": "^3.2.47"
   },
   "devDependencies": {
     "@babel/preset-typescript": "^7.29.17",

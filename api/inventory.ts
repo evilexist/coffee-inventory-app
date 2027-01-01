@@ -26,14 +26,6 @@ function parsePositiveAmount(value: unknown, fieldName: string): number {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-
   const userId = await authenticate(req, res, { allowReadOnlyToken: true });
   if (!userId) {
     return;

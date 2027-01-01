@@ -75,7 +75,7 @@
 - **开发语言**：TypeScript
 - **构建工具**：Vite 4
 - **测试框架**：Jest + @dcloudio/uni-automator
-- **后端**：Node.js + Express
+- **后端**：Vercel Serverless Functions（Node.js + TypeScript）
 - **数据库**：PostgreSQL (Neon)
 - **部署平台**：Vercel
 
@@ -83,11 +83,13 @@
 
 ```
 coffee-inventory-app/
-├── api/              # 后端 API 路由
-│   ├── auth/         # 认证相关
-│   ├── beans.js      # 咖啡豆管理
-│   ├── inventory.js  # 出入库记录
-│   └── tasting.js    # 品饮记录
+├── api/              # 后端 API（Vercel Serverless Functions，TypeScript）
+│   ├── auth/         # 登录、令牌管理与鉴权中间件
+│   ├── beans.ts      # 咖啡豆管理
+│   ├── inventory.ts  # 出入库记录
+│   ├── stats.ts      # 统计
+│   └── tasting.ts    # 品饮记录
+├── shared/           # 前后端共享纯函数
 ├── src/              # 前端源码
 │   ├── pages/        # 页面组件
 │   │   ├── login/    # 登录页面
@@ -107,8 +109,10 @@ coffee-inventory-app/
 │   │       └── record.test.js   # 品饮记录测试
 │   ├── utils/        # 工具函数
 │   └── types/        # TypeScript 类型定义
+├── tests/            # Jest 测试（接口与共享函数）
 ├── db/               # 数据库迁移和 schema
 ├── documents/        # 项目文档
+├── scripts/          # 运维脚本
 ├── jest.config.js    # Jest 测试配置
 ├── jest.setup.js     # Jest 环境初始化
 └── dist/             # 构建输出（忽略）
@@ -118,7 +122,7 @@ coffee-inventory-app/
 
 ### 环境要求
 
-- Node.js 16+
+- Node.js 24.x（`package.json` 已声明 `engines.node`；Vercel 当前支持 22.x / 24.x / 26.x）
 - npm 或 yarn
 - PostgreSQL 数据库（推荐使用 [Neon](https://neon.tech)）
 
@@ -151,10 +155,10 @@ cp .env.example .env.local
 说明：
 - `db/migrations/` 是数据库结构的唯一真相源
 - `db/schema.sql` 是当前结构快照
-- `api/db/init.ts` 与 `server.js` 只做 schema 校验，不再负责业务表建表
+- `api/db/init.ts` 只做 schema 校验，不再负责业务表建表
 - 迁移顺序为 `001`–`007`、`009`、`010`（`008` 空缺）
 - 开发库同样必须先执行 `010_create_api_tokens.sql`
-- 本地 `server.js` 已同步只读令牌鉴权逻辑用于 smoke，但**不实现令牌管理接口**（本地访问 `/api/auth/tokens` 会返回 404，令牌管理页无法本地联调）；令牌创建、列表与吊销请以线上 Vercel 环境验收为准
+- 本仓库不提供本地后端（原 `server.js` 已移除）：前端本地开发仅用于页面调试，`/api` 请求不会在本地得到响应；接口与令牌管理验收请以线上 Vercel Preview / 生产环境为准
 
 5. 按需初始化默认用户
 ```bash
@@ -166,14 +170,15 @@ npm run seed:users
 - 登录接口不再自动创建用户
 - 如果更新了默认账号配置，需要显式重新执行 `npm run seed:users`
 
-6. 启动开发服务器
+6. 启动前端开发服务器
 ```bash
 npm run dev
 ```
 
-7. 访问应用
+7. 访问前端
 - H5 端：http://localhost:5173
 - 微信小程序：使用微信开发者工具打开 `dist/dev/mp-weixin`
+- 说明：原本地 Express 后端 `server.js` 已移除，本地仅用于前端页面调试；接口与完整流程请以线上 Vercel Preview / 生产环境验收为准
 
 ### 构建生产版本
 
@@ -188,11 +193,8 @@ npm run build
 项目使用 Jest 运行自动化测试，覆盖页面测试（`.test.js`）、纯函数测试（`.test.ts`）以及接口层 mock 测试（mock `api/db` 与 `api/db/init`，不连接真实数据库，可离线重复运行）：
 
 ```bash
-# 运行 Web 平台测试
+# 运行全部 Jest 测试（页面、工具函数与接口层 mock）
 npm run test:web
-
-# 运行微信小程序平台测试
-npm run test:mp-weixin
 ```
 
 **测试覆盖范围**：
@@ -277,7 +279,7 @@ npm run test:mp-weixin
 
 详见 [db/schema.sql](db/schema.sql)。
 
-升级到含 `initial_weight` 的版本前，需先执行 `db/migrations/009_add_initial_weight_to_coffee_beans.sql`。老数据回填脚本为 `scripts/backfill-initial-weight.js`（默认 dry-run，支持 `--check`，生产写库需 `--write --yes`）。
+升级到含 `initial_weight` 的版本前，需先执行 `db/migrations/009_add_initial_weight_to_coffee_beans.sql`。历史数据回填已完成，无法确认的记录保持 `NULL` 并回退显示参考价；一次性回填脚本已在 v1.0.56 清理中移除，可在 Git 历史中查阅。
 
 升级到 v1.0.55（只读访问令牌）前，必须先在生产库和开发库执行 `db/migrations/010_create_api_tokens.sql` 创建 `api_tokens` 表（需先于代码部署，否则 API 结构校验会报错）。迁移顺序为 `001`–`007`、`009`、`010`，`008` 迁移号已废弃/空缺。
 

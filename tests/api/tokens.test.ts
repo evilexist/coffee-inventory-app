@@ -307,12 +307,14 @@ describe('tokens endpoint security & method handling', () => {
     expect(db.tokens).toHaveLength(1);
   });
 
-  it('handles OPTIONS without auth, rejects unsupported methods with 405, and keeps 401 bodies unchanged', async () => {
+  it('rejects OPTIONS and unsupported methods with 405 without CORS headers, and keeps 401 bodies unchanged', async () => {
     const optionsRes = await invoke({ method: 'OPTIONS', authorization: null });
-    expect(optionsRes.statusCode).toBe(200);
-    expect(optionsRes.ended).toBe(true);
+    expect(optionsRes.statusCode).toBe(405);
+    expect(optionsRes.body).toEqual({ error: 'Method not allowed', error_code: 'METHOD_NOT_ALLOWED' });
     expect(optionsRes.headers['cache-control']).toBe('no-store');
-    expect(optionsRes.headers['access-control-allow-methods']).toContain('DELETE');
+    expect(optionsRes.headers['access-control-allow-origin']).toBeUndefined();
+    expect(optionsRes.headers['access-control-allow-methods']).toBeUndefined();
+    expect(optionsRes.headers['access-control-allow-headers']).toBeUndefined();
     expect(db.queries).toHaveLength(0);
 
     const putRes = await invoke({ method: 'PUT', authorization: null });
