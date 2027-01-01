@@ -188,6 +188,11 @@ describe('addBeanMachine', () => {
 
     // cancel when idle is a no-op
     expect(addBeanReducer(cancelled, { type: 'CANCEL_RECOGNITION' })).toBe(cancelled);
+
+    // 取消后仍保留压缩图，可重新发起识别
+    const retried = addBeanReducer(cancelled, { type: 'RETRY_RECOGNITION' });
+    expect(retried.status).toBe('recognizing');
+    expect(retried.requestId).toBe(cancelled.requestId + 1);
   });
 
   it('handles recognition failure and retry', () => {
@@ -349,6 +354,39 @@ describe('addBeanMachine', () => {
     expect(retried.status).toBe('creating');
     const saved = addBeanReducer(retried, { type: 'CREATE_SUCCESS' });
     expect(saved.status).toBe('saved');
+  });
+
+  it('removes selected image and recognition state but keeps manual form for non-blocking entry', () => {
+    const recognized = apply(
+      recognizedState(),
+      { type: 'FIELD_CHANGE', field: 'name', value: '手填保留' },
+      { type: 'SAVE_START' },
+      { type: 'UPLOAD_SUCCESS', imageUrl: 'https://old/beans/a.jpg' },
+      { type: 'CREATE_FAILED', error: '保存失败' }
+    );
+    const removed = addBeanReducer(recognized, { type: 'REMOVE_IMAGE' });
+    expect(removed.status).toBe('idle');
+    expect(removed.previewUrl).toBeNull();
+    expect(removed.preparedImage).toBeNull();
+    expect(removed.uploadedImageUrl).toBeNull();
+    expect(removed.recognition).toBeNull();
+    expect(removed.warnings).toEqual([]);
+    expect(removed.rawText).toBe('');
+    expect(removed.pendingFields).toEqual([]);
+    expect(removed.unrecognizedFields).toEqual([]);
+    expect(removed.uploadError).toBeNull();
+    expect(removed.createError).toBeNull();
+    expect(removed.form.name).toBe('手填保留');
+    expect(removed.dirtyFields).toContain('name');
+    // 移除后按旧手动流程保存，不再上传
+    const savedStart = addBeanReducer(removed, { type: 'SAVE_START' });
+    expect(savedStart.status).toBe('creating');
+
+    // 没有图片时 REMOVE_IMAGE 是 no-op
+    expect(addBeanReducer(removed, { type: 'REMOVE_IMAGE' })).toBe(removed);
+    // 识别中不可移除
+    const selected = addBeanReducer(createInitialAddBeanState(), { type: 'SELECT_IMAGE' });
+    expect(addBeanReducer(selected, { type: 'REMOVE_IMAGE' })).toBe(selected);
   });
 
   it('resets recognition and uploaded URL when selecting a new image, but keeps manual fields', () => {

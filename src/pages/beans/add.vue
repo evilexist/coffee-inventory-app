@@ -31,11 +31,18 @@
               重新拍/选
             </button>
             <button
-              v-if="state.status === 'recognitionFailed'"
+              v-if="state.status === 'recognitionFailed' || (state.status === 'idle' && state.preparedImage)"
               class="btn btn-secondary capture-small-btn"
               @click="retryRecognition"
             >
               重新识别
+            </button>
+            <button
+              class="btn btn-secondary capture-small-btn"
+              :disabled="isBusy || state.status === 'saved'"
+              @click="removeImage"
+            >
+              移除图片
             </button>
           </view>
         </view>
@@ -587,8 +594,18 @@ const cancelRecognition = () => {
   dispatch({ type: 'CANCEL_RECOGNITION' });
 };
 
+const removeImage = () => {
+  recognitionController?.abort();
+  recognitionController = null;
+  showDetails.value = false;
+  dispatch({ type: 'REMOVE_IMAGE' });
+};
+
 const retryRecognition = async () => {
-  if (state.value.status !== 'recognitionFailed' || !state.value.preparedImage) return;
+  const retryable =
+    state.value.status === 'recognitionFailed' ||
+    (state.value.status === 'idle' && Boolean(state.value.preparedImage));
+  if (!retryable || !state.value.preparedImage) return;
   dispatch({ type: 'RETRY_RECOGNITION' });
   const requestId = state.value.requestId;
   showDetails.value = false;

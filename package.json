@@ -13,7 +13,10 @@
     "build:mp-weixin": "uni build -p mp-weixin",
     "seed:users": "node scripts/seed-users.js",
     "vercel-build": "npm run build:h5",
-    "test:web": "jest"
+    "test:web": "jest",
+    "test:e2e": "jest tests/e2e --runInBand",
+    "typecheck": "tsc --noEmit",
+    "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-alpha-3080220230511001",

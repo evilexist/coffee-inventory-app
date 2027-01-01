@@ -48,6 +48,7 @@ export type AddBeanEvent =
   | { type: 'IMAGE_READY'; requestId: number; image: PreparedBeanImage }
   | { type: 'IMAGE_FAILED'; requestId: number; error: AddBeanError }
   | { type: 'CANCEL_RECOGNITION' }
+  | { type: 'REMOVE_IMAGE' }
   | { type: 'RETRY_RECOGNITION' }
   | { type: 'RECOGNITION_SUCCESS'; requestId: number; data: BeanRecognitionData }
   | { type: 'RECOGNITION_FAILED'; requestId: number; error: AddBeanError }
@@ -157,8 +158,33 @@ export function addBeanReducer(state: AddBeanState, event: AddBeanEvent): AddBea
       };
     }
 
+    case 'REMOVE_IMAGE': {
+      // 识别/保存进行中不可移除（先取消或等待结果）；已保存后不可移除
+      if (isAddBeanBusy(state.status) || state.status === 'saved') return state;
+      if (!state.preparedImage && !state.previewUrl && !state.uploadedImageUrl) return state;
+      return {
+        ...state,
+        status: 'idle',
+        requestId: state.requestId + 1,
+        previewUrl: null,
+        preparedImage: null,
+        recognition: null,
+        warnings: [],
+        rawText: '',
+        pendingFields: [],
+        unrecognizedFields: [],
+        error: null,
+        uploadError: null,
+        createError: null,
+        uploadedImageUrl: null
+      };
+    }
+
     case 'RETRY_RECOGNITION': {
-      if (state.status !== 'recognitionFailed' || !state.preparedImage) return state;
+      const retryable =
+        state.status === 'recognitionFailed' ||
+        (state.status === 'idle' && Boolean(state.preparedImage));
+      if (!retryable || !state.preparedImage) return state;
       return {
         ...state,
         status: 'recognizing',

@@ -69,6 +69,8 @@
 - 👅 **品饮记录**：记录品尝体验和评分
 - 🔐 **用户认证**：基于 JWT 的身份验证
 - 🔑 **只读访问令牌（Auth Token）**：在「我的 → 令牌管理」创建/吊销只读令牌，供 AI Agents 只读访问四个数据接口；默认永不过期（除非主动吊销），明文只显示一次，数据库只存哈希与前缀
+- 📷 **AI 识图录入（H5）**：添加咖啡豆页可拍摄/选择豆袋照片，H5 本地压缩与 EXIF 方向处理后调用视觉模型识别，自动填表并标记待确认 / 未识别字段；识别失败不阻塞手动录入，旧手动流程不变
+- 🖼️ **豆袋图片保存（只存不显）**：保存时上传压缩图到 Vercel Blob Public store（OIDC 认证），URL 写入 `coffee_beans.image_url`；列表、卡片和快捷操作面板暂不显示图片，JSON 导出含 `imageUrl`，Markdown 导出含封面 URL 列
 - 🗄️ **数据持久化**：本地存储 + PostgreSQL 数据库
 
 ## 技术栈
@@ -87,11 +89,12 @@
 coffee-inventory-app/
 ├── api/              # 后端 API（Vercel Serverless Functions，TypeScript）
 │   ├── auth/         # 登录、令牌管理与鉴权中间件
-│   ├── beans.ts      # 咖啡豆管理
+│   ├── beans.ts      # 咖啡豆管理（含 image_url 读写）
+│   ├── beans/        # AI 识图与豆袋图片上传 Function（recognize.ts / image.ts）
 │   ├── inventory.ts  # 出入库记录
 │   ├── stats.ts      # 统计
 │   └── tasting.ts    # 品饮记录
-├── shared/           # 前后端共享纯函数
+├── shared/           # 共享纯函数（token / bean-recognition / blob-store / ai-quota）
 ├── src/              # 前端源码
 │   ├── pages/        # 页面组件
 │   │   ├── login/    # 登录页面
@@ -149,18 +152,22 @@ cp .env.example .env.local
 
 4. 执行数据库迁移
 ```sql
--- 按顺序执行 db/migrations/ 下的迁移：001–007、009、010
+-- 按顺序执行 db/migrations/ 下的迁移：001–007、009–012
 -- 008 迁移号已废弃/空缺（旧 MCP 计划不再执行），不再补 008 文件
--- 010_create_api_tokens.sql 创建只读访问令牌表 api_tokens；开发库与生产库都必须在部署代码前先执行
+-- 010_create_api_tokens.sql 创建只读访问令牌表 api_tokens
+-- 011_add_image_url_to_coffee_beans.sql 给 coffee_beans 增加可空 image_url 列
+-- 012_create_ai_recognition_usage.sql 创建 ai_recognition_usage 每日识图限额表
+-- 以上迁移开发库与生产库都必须在部署对应代码前先执行
 ```
 
 说明：
 - `db/migrations/` 是数据库结构的唯一真相源
 - `db/schema.sql` 是当前结构快照
 - `api/db/init.ts` 只做 schema 校验，不再负责业务表建表
-- 迁移顺序为 `001`–`007`、`009`、`010`（`008` 空缺）
-- 开发库同样必须先执行 `010_create_api_tokens.sql`
+- 迁移顺序为 `001`–`007`、`009`–`012`（`008` 空缺）
+- 开发库同样必须先执行 `010`、`011`、`012` 迁移
 - 本仓库不提供本地后端（原 `server.js` 已移除）：前端本地开发仅用于页面调试，`/api` 请求不会在本地得到响应；接口与令牌管理验收请以线上 Vercel Preview / 生产环境为准
+- 识图与图片保存的环境变量（`GEMINI_API_KEY`、`OPENROUTER_API_KEY`、`BLOB_STORE_ID` 等）按 `.env.example` 配置；密钥只放本地 `.env.local` 与 Vercel 环境变量，禁止 `VITE_` 前缀，不进前端 bundle
 
 5. 按需初始化默认用户
 ```bash
@@ -195,8 +202,14 @@ npm run build
 项目使用 Jest 运行自动化测试，覆盖页面测试（`.test.js`）、纯函数测试（`.test.ts`）以及接口层 mock 测试（mock `api/db` 与 `api/db/init`，不连接真实数据库，可离线重复运行）：
 
 ```bash
-# 运行全部 Jest 测试（页面、工具函数与接口层 mock）
+# 运行全部 Jest 测试（页面、工具函数、接口层 mock 与 E2E 流程）
 npm run test:web
+
+# 仅运行识图相关 E2E 流程
+npm run test:e2e
+
+# 发布前一条命令门禁：Function 数（≤12）、迁移/schema、类型检查、Jest、H5 构建、产物密钥扫描
+npm run verify
 ```
 
 **测试覆盖范围**：
@@ -205,6 +218,9 @@ npm run test:web
 - 添加咖啡豆：表单验证、提交成功
 - 出入库记录：记录列表、分页、空状态
 - 品饮记录：CRUD 操作、模态框交互
+- AI 识图与图片保存：共享模块（提示词/清洗/主备切换、Blob 路径/URL 校验、共享每日限额）、接口 mock（401/400/429/502/200、image_url 读写）、前端状态机 reducer、EXIF/HEIC/压缩阈值、识别结果映射、E2E 流程（拍照→识别→上传→创建→读取，以及识别失败后手动录入）
+
+说明：E2E 采用 Jest 门禁 + Vercel Preview / H5 人工验收记录，不引入 Playwright；真实模型识图准确率与 H5 线上全流程另按发布验收执行。
 
 详细测试报告请参考 [documents/archive/Automated_Test_Report_20260405.md](documents/archive/Automated_Test_Report_20260405.md)
 
@@ -220,12 +236,23 @@ npm run test:web
 
 3. 配置数据库
    - 创建 Neon PostgreSQL 数据库
-   - 运行 `db/schema.sql` 中的 SQL 创建表结构
+   - 运行 `db/schema.sql` 中的 SQL 创建表结构，或按顺序执行 `db/migrations/` 迁移（`001`–`007`、`009`–`012`）
    - 在 Vercel 环境变量中配置 `DATABASE_URL_PROD`
+   - 含识图功能的新版本部署前，必须先在**生产库**执行 `011_add_image_url_to_coffee_beans.sql` 与 `012_create_ai_recognition_usage.sql`，再推送 `main` 触发 Vercel Git 自动部署
 
-4. 部署
+4. 配置识图与 Blob 环境变量
+   - 在 Vercel 项目环境变量配置 `GEMINI_API_KEY`、`OPENROUTER_API_KEY`、`BLOB_STORE_ID`（可选 `BLOB_STORE_HOST`、`GEMINI_MODEL`、`OPENROUTER_MODEL`、`AI_DAILY_LIMIT`、`AI_GLOBAL_DAILY_LIMIT`）
+   - Vercel Blob 使用 Public store + OIDC：不需要配置 `BLOB_READ_WRITE_TOKEN`，由平台注入 `VERCEL_OIDC_TOKEN`
+   - 本项目 `api/` 下 Function 数已到 Vercel Hobby 上限 12 个，新增接口前先确认计划或移除旧 Function
+
+5. 部署
    - Vercel 会自动检测到 `vercel.json` 配置
-   - 点击 "Deploy" 完成部署
+   - 点击 "Deploy" 完成部署（或推送 `main` 触发自动部署）
+   - 发布前本地运行 `npm run verify`，并完成 Vercel Preview 与 H5 人工验收
+
+### 回滚预案（识图功能）
+
+若线上识图出现严重问题：仅隐藏前端拍豆袋入口（H5 条件编译块）即可停止新图片录入；数据库 `coffee_beans.image_url` 列与已上传的 Blob 图片保留，不先删列、不删 Blob。修复后可重新放开入口。
 
 ## 环境变量配置
 
@@ -235,8 +262,18 @@ npm run test:web
 | `DATABASE_URL_PROD` | 生产数据库连接 URL | 是 |
 | `JWT_SECRET` | JWT 签名密钥（建议使用强随机字符串） | 是 |
 | `USERS_CONFIG` | 用户配置（格式：username:password:display_name;...） | 是 |
+| `GEMINI_API_KEY` | 主识图模型 Gemini API key（请求头 `x-goog-api-key` 传递） | 识图功能需要 |
+| `OPENROUTER_API_KEY` | 备路 OpenRouter API key | 识图功能需要 |
+| `GEMINI_MODEL` | 主模型名，默认 `gemini-3.5-flash-lite` | 否 |
+| `OPENROUTER_MODEL` | 备路模型名，默认 `google/gemma-4-31b-it:free` | 否 |
+| `BLOB_STORE_ID` | Vercel Blob Public store ID（OIDC 上传用） | 图片保存需要 |
+| `BLOB_STORE_HOST` | Blob 访问域名，默认由 `BLOB_STORE_ID` 推导为 `<storeId>.public.blob.vercel-storage.com` | 否 |
+| `BLOB_READ_WRITE_TOKEN` | 非 OIDC 场景的 Blob read-write token；使用 OIDC 时不要配置 | 否 |
+| `VERCEL_OIDC_TOKEN` | 由 Vercel 平台自动注入，用于 Blob OIDC 上传 | 平台自动 |
+| `AI_DAILY_LIMIT` | 每用户每日识图与图片上传共享次数，默认 20（Asia/Shanghai 自然日） | 否 |
+| `AI_GLOBAL_DAILY_LIMIT` | 全局每日识图与图片上传共享总次数，默认 100 | 否 |
 
-详细配置请参考 [.env.example](.env.example) 文件。
+详细配置请参考 [.env.example](.env.example) 文件。所有密钥只配置在 Vercel / 本地 `.env.local`，不写 `VITE_` 前缀、不进前端 bundle、不写日志。
 
 ## API 接口
 
@@ -256,11 +293,20 @@ npm run test:web
 错误响应统一为 `{ error, error_code }`（现有中间件的 401 响应保持仅含 `{ error }`）。
 
 ### 咖啡豆管理
-- `GET /api/beans` - 获取咖啡豆列表（分页）
-- `POST /api/beans` - 添加咖啡豆（`stock > 0` 时同时写入 `initial_weight`）
-- `PUT /api/beans?id=<id>` - 更新咖啡豆（不接受修改 `stock`，传入不一致的值返回 400）
+- `GET /api/beans` - 获取咖啡豆列表（分页），返回记录含 `image_url`（可空）
+- `POST /api/beans` - 添加咖啡豆（`stock > 0` 时同时写入 `initial_weight`；`imageUrl` 可选，合法 Blob URL 写入 `image_url`，`stock > 0` 与 `stock = 0` 两个分支都写入）
+- `PUT /api/beans?id=<id>` - 更新咖啡豆（不接受修改 `stock`，传入不一致的值返回 400；仅当请求体显式带 `imageUrl` 时才更新图片：合法 URL 更新、`null` 清空、未带保持原值；非法返回 400 `INVALID_IMAGE_URL`）
 - `PATCH /api/beans?id=<id>` - 调整库存（受控的原子增减）
 - `DELETE /api/beans?id=<id>` - 删除咖啡豆（软删除）
+
+### AI 识图与豆袋图片接口
+两个接口仅接受登录 JWT（不接受只读访问令牌，返回 403 `TOKEN_NOT_ALLOWED`），响应 `Cache-Control: no-store`，不设置 CORS，Function `maxDuration: 30`。请求体为 `{ "imageBase64": "...", "imageMimeType": "image/jpeg" | "image/png" }`（前端发送不带 data URL 前缀；后端兼容 data URL 前缀且 MIME 必须与 `imageMimeType` 一致；单图解码后不超过 2MB，JPEG/PNG 按文件头校验）。
+
+- `POST /api/beans/recognize` - 识别豆袋并返回结构化字段（`success`、`model`、`fallbackUsed`、`latencyMs`、`data`）。主模型 Gemini 超时 12 秒切备路 OpenRouter 免费视觉模型，总超时 25 秒；前端超时 35 秒可取消。`data` 含豆名、品牌/烘焙者、产地国/产区、生产者、海拔、豆种、处理法（`process` 五选一，带修饰词归「其他」并完整写入 `processCustom`）、烘焙度、Agtron、烘焙日期、风味描述、包装净重（转克）、备注、逐字段 `confidence`、`rawText` 与 `warnings`。
+- `POST /api/beans/image` - 上传已压缩的豆袋图片到 Vercel Blob（Public、路径 `beans/YYYY-MM-DD/<uuid>.jpg|png`，日期按 Asia/Shanghai，文件名随机 UUID，不含用户 id 与豆名），返回 `success`、`imageUrl`、`mimeType`、`sizeBytes`。不做二次识别、不压缩。
+- 限流：两接口共用 `ai_recognition_usage` 每日计数（Asia/Shanghai 自然日），默认每用户 20 次、全局 100 次，可用 `AI_DAILY_LIMIT` / `AI_GLOBAL_DAILY_LIMIT` 调整。后端先占用额度再调用模型/上传，成功或失败都计数；超限返回 429 `DAILY_LIMIT_EXCEEDED` / `GLOBAL_LIMIT_EXCEEDED`。
+- 常见错误码：`INVALID_IMAGE_PAYLOAD`、`UNSUPPORTED_IMAGE_TYPE`（400）、`DAILY_LIMIT_EXCEEDED` / `GLOBAL_LIMIT_EXCEEDED`（429）、`MODEL_RATE_LIMITED`（429，带 `Retry-After` 响应头）、`MODEL_TIMEOUT`（504）、`INVALID_MODEL_RESPONSE` / `ALL_MODELS_FAILED`（502）、`AI_NOT_CONFIGURED` / `BLOB_NOT_CONFIGURED`（500）。
+- 图片只存不显：`image_url` 仅用于后续展示功能与导出，本期库存列表、卡片、快捷面板不展示图片。
 
 ### 出入库记录
 - `GET /api/inventory` - 获取出入库记录
@@ -274,16 +320,19 @@ npm run test:web
 
 项目包含以下主要数据表：
 
-- `coffee_beans` - 咖啡豆基本信息（`reference_price` 参考价、`initial_weight` 建豆时这一批的初始重量、`stock` 当前库存）
+- `coffee_beans` - 咖啡豆基本信息（`reference_price` 参考价、`initial_weight` 建豆时这一批的初始重量、`stock` 当前库存、`image_url` 豆袋图片 URL 可空）
 - `inventory_logs` - 出入库流水
 - `tasting_records` - 品饮记录
 - `api_tokens` - 只读访问令牌（只存 `token_hash` 的 SHA-256 哈希与 `token_prefix` 前 12 字符前缀，不存明文；`expires_at` 为空表示永不过期，`revoked_at` 非空表示已吊销）
+- `ai_recognition_usage` - AI 识图/图片上传每日限额计数（主键 `(user_id, usage_date)`，`usage_date` 按 Asia/Shanghai 自然日，`count >= 0`，用户删除时级联清理）
 
 详见 [db/schema.sql](db/schema.sql)。
 
 升级到含 `initial_weight` 的版本前，需先执行 `db/migrations/009_add_initial_weight_to_coffee_beans.sql`。历史数据回填已完成，无法确认的记录保持 `NULL` 并回退显示参考价；一次性回填脚本已在 v1.0.56 清理中移除，可在 Git 历史中查阅。
 
 升级到 v1.0.55（只读访问令牌）前，必须先在生产库和开发库执行 `db/migrations/010_create_api_tokens.sql` 创建 `api_tokens` 表（需先于代码部署，否则 API 结构校验会报错）。迁移顺序为 `001`–`007`、`009`、`010`，`008` 迁移号已废弃/空缺。
+
+升级到含 AI 识图与豆袋图片保存的版本前，必须先在生产库和开发库执行 `db/migrations/011_add_image_url_to_coffee_beans.sql` 与 `db/migrations/012_create_ai_recognition_usage.sql`（均需先于代码部署；均为可重复执行的幂等迁移）。完整迁移顺序为 `001`–`007`、`009`–`012`，`008` 仍空缺。
 
 ## 贡献指南
 
