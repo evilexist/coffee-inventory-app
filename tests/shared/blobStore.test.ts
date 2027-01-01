@@ -46,6 +46,15 @@ describe('shared/blob-store', () => {
     expect(getAllowedBlobHost({ BLOB_STORE_ID: 'store123' } as any)).toBe(
       'store123.public.blob.vercel-storage.com'
     );
+    expect(getAllowedBlobHost({ BLOB_STORE_ID: 'store_AbCdEf' } as any)).toBe(
+      'abcdef.public.blob.vercel-storage.com'
+    );
+    expect(
+      validateImageUrl(
+        'https://abcdef.public.blob.vercel-storage.com/beans/2027-01-01/123e4567-e89b-12d3-a456-426614174000.jpg',
+        { BLOB_STORE_ID: 'store_AbCdEf', VERCEL_OIDC_TOKEN: 'oidc' } as any
+      )
+    ).toBe(true);
     expect(
       getAllowedBlobHost({ BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_storeABC_secret' } as any)
     ).toBe('storeabc.public.blob.vercel-storage.com');

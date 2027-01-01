@@ -267,7 +267,7 @@ npm run verify
 | `GEMINI_MODEL` | 主模型名，默认 `gemini-3.5-flash-lite` | 否 |
 | `OPENROUTER_MODEL` | 备路模型名，默认 `google/gemma-4-31b-it:free` | 否 |
 | `BLOB_STORE_ID` | Vercel Blob Public store ID（OIDC 上传用） | 图片保存需要 |
-| `BLOB_STORE_HOST` | Blob 访问域名，默认由 `BLOB_STORE_ID` 推导为 `<storeId>.public.blob.vercel-storage.com` | 否 |
+| `BLOB_STORE_HOST` | Blob 访问域名，默认由 `BLOB_STORE_ID` 去掉 `store_` 前缀后推导为 `<storeId>.public.blob.vercel-storage.com` | 否 |
 | `BLOB_READ_WRITE_TOKEN` | 非 OIDC 场景的 Blob read-write token；使用 OIDC 时不要配置 | 否 |
 | `VERCEL_OIDC_TOKEN` | 由 Vercel 平台自动注入，用于 Blob OIDC 上传 | 平台自动 |
 | `AI_DAILY_LIMIT` | 每用户每日识图与图片上传共享次数，默认 20（Asia/Shanghai 自然日） | 否 |

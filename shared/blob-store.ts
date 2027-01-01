@@ -43,13 +43,21 @@ function getStoreIdFromReadWriteToken(token: string | undefined): string | null 
   return parts.length >= 4 && parts[3] ? parts[3] : null;
 }
 
+// 与 @vercel/blob 的 normalizeStoreId 保持一致：BLOB_STORE_ID 可能带 store_ 前缀，
+// 但实际 Blob 访问域名不带该前缀（https://<storeId>.public.blob.vercel-storage.com）。
+function normalizeStoreId(storeId: string): string {
+  const trimmed = storeId.trim().toLowerCase();
+  return trimmed.startsWith('store_') ? trimmed.slice('store_'.length) : trimmed;
+}
+
 export function getAllowedBlobHost(env: NodeJS.ProcessEnv = process.env): string | null {
   const fromHost = normalizeHost(env.BLOB_STORE_HOST);
   if (fromHost) return fromHost;
 
   const storeId = env.BLOB_STORE_ID?.trim() || getStoreIdFromReadWriteToken(env.BLOB_READ_WRITE_TOKEN);
   if (!storeId) return null;
-  const normalizedStoreId = storeId.trim().toLowerCase();
+  const normalizedStoreId = normalizeStoreId(storeId);
+  if (!normalizedStoreId) return null;
   if (normalizedStoreId.includes('.')) {
     return normalizeHost(normalizedStoreId);
   }
