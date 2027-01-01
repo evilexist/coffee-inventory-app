@@ -56,7 +56,7 @@
 - 12月13日 启用 Vercel Git 自动部署
 - 12月26日 部署1次
 > v1.0.55:新增只读访问令牌（Auth Token）。数据库迁移 `010_create_api_tokens.sql` 新建 `api_tokens` 表（仅存 SHA-256 哈希与前 12 字符前缀，`expires_at` 为空表示永不过期）；「我的 → 访问 → 令牌管理」可创建（明文仅显示一次，可复制令牌与「复制给 Agent 的连接指令」）、查看与吊销令牌；四个数据接口允许只读令牌 GET、非 GET 返回 403 `READ_ONLY_TOKEN`，令牌管理接口与 verify-token 拒绝只读令牌并返回 403 `TOKEN_NOT_ALLOWED`；删除调试端点 `api/test.ts`、`api/simple-test.ts` 及本地对应路由，`api/` Function 数降至 11。
-- 1月1日 部署1次
+- 2027年1月1日 部署1次
 > v1.0.56:清理历史遗留：删除本地 Express 后端 `server.js`（移除 `express`、`cors` 依赖与 `vite.config.ts` 的 `/api` 本地代理，本地仅用于前端页面调试，验收统一以线上为准）、未使用的 `vue-i18n`、`api/ping.ts`（`api/` Function 数降至 10）、假脚本 `test:mp-weixin`、根目录 `prototype.html`、`documents/prototypes/readonly-token/` 与已确认无可回填数据的一次性回填脚本；统一移除 API 的 CORS 响应头与 OPTIONS 分支（同源 H5 不需要跨域）；删除 `.vercel/project.json` 并将 `.vercel/` 加入 `.gitignore`；`package.json` 声明 `engines.node` 为 `24.x`。`documents/Local_Setup_Guide_20260329.md` 与功能地图按拍板暂不处理。
 
 
