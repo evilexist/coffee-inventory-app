@@ -81,7 +81,7 @@
   - `npm run seed:users`
 - 更新文档：
   - [README.md](file:///Users/liuzhao/Downloads/coffee-inventory-app/README.md)
-  - [Local_Setup_Guide_20260329.md](../Local_Setup_Guide_20260329.md)
+  - [Local_Setup_Guide_20260329.md](./Local_Setup_Guide_20260329.md)
   - [DB_SCHEMA_GOVERNANCE_20260503.md](./DB_SCHEMA_GOVERNANCE_20260503.md)
 - 清理 `api/db/init.ts` 内残留 seed 死代码，避免后续误用把旧逻辑复活
 
