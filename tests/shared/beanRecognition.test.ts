@@ -1,6 +1,7 @@
 import {
   decodeImagePayload,
   extractFirstJsonObject,
+  getRecognitionErrorMeta,
   normalizeRecognitionOutput,
   recognizeBeanImage,
   RECOGNITION_FIELDS,
@@ -201,6 +202,53 @@ describe('normalizeRecognitionOutput', () => {
     expect(washed.processCustom).toBeNull();
   });
 
+  it('maps classic English process names exactly and keeps modifiers in other', () => {
+    const cases: Array<[string, string]> = [
+      ['Classic Washed', '水洗'],
+      ['  classic   washed  ', '水洗'],
+      ['WASHED', '水洗'],
+      ['Natural', '日晒'],
+      [' natural ', '日晒'],
+      ['Honey', '蜜处理'],
+      ['Wet Hulled', '湿刨法'],
+      ['wet-hulled', '湿刨法'],
+      ['Wet—Hulled', '湿刨法']
+    ];
+    for (const [input, expected] of cases) {
+      const data = normalizeRecognitionOutput(
+        { ...MODEL_JSON, process: input, processCustom: '应清空' },
+        { now }
+      );
+      expect(data.process).toBe(expected);
+      expect(data.processCustom).toBeNull();
+      expect(data.warnings.join('|')).not.toContain('process');
+    }
+
+    for (const input of ['Anaerobic Natural', 'Washed Double Fermentation', 'Honey Process']) {
+      const data = normalizeRecognitionOutput(
+        { ...MODEL_JSON, process: input, processCustom: null },
+        { now }
+      );
+      expect(data.process).toBe('其他');
+      expect(data.processCustom).toBe(input);
+      expect(data.warnings.join('|')).toContain('process');
+    }
+  });
+
+  it('drops model warnings and keeps backend normalization warnings', () => {
+    const data = normalizeRecognitionOutput(
+      {
+        ...MODEL_JSON,
+        warnings: ['模型编造的警告', '仅识别到最醒目的一支'],
+        roastDate: 'bad-date'
+      },
+      { now }
+    );
+    expect(data.warnings).not.toContain('模型编造的警告');
+    expect(data.warnings).not.toContain('仅识别到最醒目的一支');
+    expect(data.warnings).toContain('roastDate 格式不完整，已置空');
+  });
+
   it('parses agtron label text like "#95 Light" or "Agtron: 95" into number', () => {
     const cases: Array<[unknown, number | null]> = [
       ['#95 Light', 95],
@@ -234,6 +282,8 @@ describe('normalizeRecognitionOutput', () => {
   it('prompt requires Chinese name when both languages exist and numeric-only agtron', () => {
     expect(RECOGNITION_PROMPT).toContain('name 必须填完整中文主标题');
     expect(RECOGNITION_PROMPT).toContain('agtron 只填 0-100 的数字');
+    expect(RECOGNITION_PROMPT).toContain('Classic Washed');
+    expect(RECOGNITION_PROMPT).not.toContain('warnings');
   });
 
   it('validates roast level, agtron, date and weight', () => {
@@ -355,15 +405,36 @@ describe('recognizeBeanImage model orchestration', () => {
 
   it('maps provider 429 to MODEL_RATE_LIMITED with Retry-After details', async () => {
     const fetchImpl = (async () => errorResponse(429, '17')) as any;
-    await expect(
-      recognizeBeanImage(image, {
+    let caught: any;
+    try {
+      await recognizeBeanImage(image, {
         env: { GEMINI_API_KEY: 'key', OPENROUTER_API_KEY: 'or' } as any,
         fetchImpl
-      })
-    ).rejects.toMatchObject({
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({
       status: 429,
       code: 'MODEL_RATE_LIMITED',
       details: { retryAfterSeconds: 17 }
+    });
+    const meta = getRecognitionErrorMeta(caught);
+    expect(meta.model).toBe('google/gemma-4-31b-it:free');
+    expect(meta.fallbackUsed).toBe(true);
+    expect(meta.latencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('attaches model meta to failures without a configured provider', async () => {
+    let caught: any;
+    try {
+      await recognizeBeanImage(image, { env: {} as any, fetchImpl: (async () => ({})) as any });
+    } catch (error) {
+      caught = error;
+    }
+    expect(getRecognitionErrorMeta(caught)).toMatchObject({
+      model: null,
+      fallbackUsed: false
     });
   });
 

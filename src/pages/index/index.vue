@@ -10,20 +10,11 @@
         </view>
       </view>
 
-      <view class="overview">
-        <view class="overview-card card" aria-label="豆子数量概览">
-          <text class="caption">🫘 豆子数量</text>
-          <view class="overview-value">
-            <text class="h2" style="color: var(--primary)">{{ beanTotal }}</text>
-          </view>
-        </view>
-        <view class="overview-card card" aria-label="总库存克重概览">
-          <text class="caption">📦 总库存</text>
-          <view class="overview-value">
-            <text class="h2" style="color: var(--primary)">{{ totalStock }}</text>
-            <text class="caption" style="margin-left: 6px">g</text>
-          </view>
-        </view>
+      <view class="overview-bar card" role="group" :aria-label="overviewAriaLabel">
+        <text class="overview-icon" aria-hidden="true">🫘</text>
+        <text class="overview-text">
+          <text class="overview-label">在喝 </text><text class="overview-num">{{ activeDisplay }}</text><text class="overview-label"> 支，总库存 </text><text class="overview-num">{{ stockDisplay }}</text><text class="overview-label">g，约 </text><text class="overview-num">{{ cupsDisplay }}</text><text class="overview-label"> 杯</text><text class="overview-sep"> / </text><text class="overview-total-label">总计 </text><text class="overview-total-num">{{ beanDisplay }}</text><text class="overview-total-label"> 支</text>
+        </text>
       </view>
 
       <scroll-view 
@@ -180,6 +171,12 @@ import { api } from '../../utils/api';
 import { onShow } from '@dcloudio/uni-app';
 import { checkAuth } from '../../utils/auth';
 import { generateId } from '../../utils/common';
+import {
+  cupsFromStock,
+  resolveActiveBeans,
+  resolveStockGrams,
+  sumCountryBeans
+} from '../../utils/stats.js';
 
 const beans = ref<CoffeeBean[]>([]);
 const showActions = ref(false);
@@ -195,26 +192,51 @@ const hasMore = ref(true);
 const currentPage = ref(1);
 const PAGE_LIMIT = 20;
 
-// 概览口径与统计页对齐：豆子数用接口 total，总库存用 /api/stats 的当前库存求和；
-// 接口不可用时回退到已加载列表求和，避免概览变成 0。
-const beanTotal = ref(0);
+// 概览口径与统计页对齐：豆子数用接口 total，总库存/在喝支数用 /api/stats 的 countries 汇总；
+// 无法确定时显示「—」，仅在确认已加载全部豆子（!hasMore）时才回退列表计数，避免把部分列表或缺失字段显示为 0。
+const beanTotal = ref<number | null>(null);
 const stockTotal = ref<number | null>(null);
+const activeTotal = ref<number | null>(null);
 
-const totalStock = computed(() => {
-  if (stockTotal.value !== null) return Math.max(0, Math.round(stockTotal.value));
-  const total = beans.value.reduce((sum, b) => sum + (Number.isFinite(b.stock) ? b.stock : 0), 0);
-  return Math.max(0, Math.round(total));
+const activeDisplay = computed(() =>
+  activeTotal.value === null ? '—' : String(Math.max(0, Math.round(activeTotal.value)))
+);
+const stockDisplay = computed(() => {
+  if (stockTotal.value === null) return '—';
+  const n = Number(stockTotal.value);
+  return Number.isFinite(n) ? String(Math.max(0, Math.round(n))) : '—';
 });
+const cupsDisplay = computed(() =>
+  stockTotal.value === null ? '—' : String(cupsFromStock(stockTotal.value))
+);
+const beanDisplay = computed(() =>
+  beanTotal.value === null ? '—' : String(Math.max(0, Math.round(beanTotal.value)))
+);
+const overviewAriaLabel = computed(() => {
+  const active = activeTotal.value === null ? '未知' : activeDisplay.value;
+  const stock = stockTotal.value === null ? '未知' : stockDisplay.value;
+  const cups = stockTotal.value === null ? '未知' : cupsDisplay.value;
+  const total = beanTotal.value === null ? '未知' : beanDisplay.value;
+  return `在喝 ${active} 支，总库存 ${stock} 克，约 ${cups} 杯，总计 ${total} 支`;
+});
+
+const applyListOverviewFallback = () => {
+  if (hasMore.value) return;
+  stockTotal.value = resolveStockGrams(null, beans.value, true);
+  activeTotal.value = resolveActiveBeans(null, beans.value, true);
+};
 
 const refreshTotals = async () => {
   try {
     const countries = await api.getStats('countries');
-    if (Array.isArray(countries)) {
-      beanTotal.value = countries.reduce((sum, row) => sum + (Number(row.beans) || 0), 0);
-      stockTotal.value = countries.reduce((sum, row) => sum + (Number(row.stockGrams) || 0), 0);
-    }
+    if (!Array.isArray(countries)) throw new Error('统计接口返回格式异常');
+    beanTotal.value = sumCountryBeans(countries);
+    stockTotal.value = resolveStockGrams(countries, beans.value, !hasMore.value);
+    activeTotal.value = resolveActiveBeans(countries, beans.value, !hasMore.value);
   } catch (error) {
     console.warn('统计汇总失败，概览使用已加载列表回退:', error);
+    stockTotal.value = resolveStockGrams(null, beans.value, !hasMore.value);
+    activeTotal.value = resolveActiveBeans(null, beans.value, !hasMore.value);
   }
 };
 
@@ -235,6 +257,7 @@ const loadData = async () => {
   } finally {
     loading.value = false;
   }
+  applyListOverviewFallback();
   await refreshTotals();
 };
 
@@ -252,6 +275,9 @@ const loadMoreBeans = async () => {
       hasMore.value = result.pagination.hasMore;
     } else {
       hasMore.value = false;
+    }
+    if (!hasMore.value && (stockTotal.value === null || activeTotal.value === null)) {
+      applyListOverviewFallback();
     }
   } catch (error) {
     console.error('Failed to load more beans:', error);
@@ -572,27 +598,79 @@ const deleteBean = (id: string) => {
   justify-content: flex-end;
 }
 
-.overview {
+.overview-bar {
   display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-xl);
-}
-
-.overview-card {
-  flex: 1;
-  padding: var(--space-lg);
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  margin-bottom: var(--space-lg);
+  min-width: 0;
   background: linear-gradient(135deg, var(--card) 0%, var(--bg-warm) 100%);
   border: 1px solid var(--border-light);
 }
 
-.overview-value {
-  display: flex;
-  align-items: baseline;
-  margin-top: var(--space-xs);
+.overview-icon {
+  flex-shrink: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.overview-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: clamp(8px, calc((100vw - 92px) / 27), 14px);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.overview-label,
+.overview-total-label {
+  font-size: 1em;
+  color: var(--text-muted);
+}
+
+.overview-num {
+  font-size: 1.35em;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-sep {
+  color: var(--text-subtle);
+}
+
+.overview-total-label,
+.overview-total-num {
+  color: var(--text-subtle);
+}
+
+.overview-total-num {
+  font-size: 1.2em;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 340px) {
+  .overview-bar {
+    gap: 4px;
+    padding: 8px 10px;
+  }
+
+  .overview-icon {
+    font-size: 14px;
+  }
+
+  .overview-text {
+    letter-spacing: -0.1px;
+  }
 }
 
 .bean-list {
-  height: calc(100vh - 220px);
+  height: calc(100vh - 174px);
 }
 
 .loading-indicator,

@@ -16,8 +16,8 @@ describe('pages/stats/index', () => {
     expect(header).toBeTruthy();
   });
 
-  it('should render overview cards or a loading/error state', async () => {
-    const overview = await page.$('.overview');
+  it('should render unified overview bar or a loading/error state', async () => {
+    const overview = await page.$('.overview-bar');
     const state = await page.$('.state-card');
     expect(Boolean(overview) || Boolean(state)).toBe(true);
   });

@@ -19,20 +19,11 @@
       </view>
 
       <template v-else>
-        <view class="overview">
-          <view class="overview-card card" aria-label="豆子总数">
-            <text class="caption">🫘 豆子数量</text>
-            <view class="overview-value">
-              <text class="h2" style="color: var(--primary)">{{ beanTotal }}</text>
-            </view>
-          </view>
-          <view class="overview-card card" aria-label="当前总库存">
-            <text class="caption">📦 当前总库存</text>
-            <view class="overview-value">
-              <text class="h2" style="color: var(--primary)">{{ stockTotal }}</text>
-              <text class="caption" style="margin-left: 6px">g</text>
-            </view>
-          </view>
+        <view class="overview-bar card" role="group" :aria-label="overviewAriaLabel">
+          <text class="overview-icon" aria-hidden="true">🫘</text>
+          <text class="overview-text">
+            <text class="overview-label">在喝 </text><text class="overview-num">{{ activeDisplay }}</text><text class="overview-label"> 支，总库存 </text><text class="overview-num">{{ stockDisplay }}</text><text class="overview-label">g，约 </text><text class="overview-num">{{ cupsDisplay }}</text><text class="overview-label"> 杯</text><text class="overview-sep"> / </text><text class="overview-total-label">总计 </text><text class="overview-total-num">{{ beanDisplay }}</text><text class="overview-total-label"> 支</text>
+          </text>
         </view>
 
         <view class="section card calendar-section">
@@ -243,6 +234,8 @@ import {
   shiftMonth,
   sortCountriesByConsumed,
   sortDepletedByLastOut,
+  cupsFromStock,
+  sumCountryActiveBeans,
   sumCountryBeans,
   sumCountryStock
 } from '../../utils/stats.js';
@@ -275,7 +268,18 @@ const selectedDate = ref('');
 let calendarReqSeq = 0;
 
 const beanTotal = computed(() => sumCountryBeans(countries.value));
-const stockTotal = computed(() => Math.round(sumCountryStock(countries.value)));
+const activeTotal = computed(() => sumCountryActiveBeans(countries.value));
+const stockTotal = computed(() => Math.max(0, Math.round(sumCountryStock(countries.value))));
+const activeDisplay = computed(() =>
+  activeTotal.value === null ? '—' : String(Math.max(0, Math.round(activeTotal.value)))
+);
+const stockDisplay = computed(() => String(stockTotal.value));
+const cupsDisplay = computed(() => String(cupsFromStock(stockTotal.value)));
+const beanDisplay = computed(() => String(Math.max(0, Math.round(beanTotal.value))));
+const overviewAriaLabel = computed(
+  () =>
+    `在喝 ${activeTotal.value === null ? '未知' : activeDisplay.value} 支，总库存 ${stockDisplay.value} 克，约 ${cupsDisplay.value} 杯，总计 ${beanDisplay.value} 支`
+);
 const hasAnyData = computed(
   () => monthly.value.length > 0 || countries.value.length > 0 || depleted.value.length > 0
 );
@@ -680,22 +684,75 @@ onShow(() => {
   margin-top: var(--space-sm);
 }
 
-.overview {
+.overview-bar {
   display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-xl);
-}
-
-.overview-card {
-  flex: 1;
-  padding: var(--space-lg);
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  margin-bottom: var(--space-lg);
   min-width: 0;
+  background: linear-gradient(135deg, var(--card) 0%, var(--bg-warm) 100%);
+  border: 1px solid var(--border-light);
 }
 
-.overview-value {
-  display: flex;
-  align-items: baseline;
-  margin-top: var(--space-sm);
+.overview-icon {
+  flex-shrink: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.overview-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: clamp(8px, calc((100vw - 92px) / 27), 14px);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.overview-label,
+.overview-total-label {
+  font-size: 1em;
+  color: var(--text-muted);
+}
+
+.overview-num {
+  font-size: 1.35em;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-sep {
+  color: var(--text-subtle);
+}
+
+.overview-total-label,
+.overview-total-num {
+  color: var(--text-subtle);
+}
+
+.overview-total-num {
+  font-size: 1.2em;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 340px) {
+  .overview-bar {
+    gap: 4px;
+    padding: 8px 10px;
+  }
+
+  .overview-icon {
+    font-size: 14px;
+  }
+
+  .overview-text {
+    letter-spacing: -0.1px;
+  }
 }
 
 .calendar-section {

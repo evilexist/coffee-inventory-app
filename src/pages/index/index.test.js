@@ -11,14 +11,18 @@ describe('pages/index/index', () => {
     expect(logo).toBeTruthy();
   });
 
-  it('should display overview cards', async () => {
-    const overviewCards = await page.$$('.overview-card');
-    expect(overviewCards.length).toBe(2);
+  it('should display unified overview bar', async () => {
+    const overviewBar = await page.$('.overview-bar');
+    expect(overviewBar).toBeTruthy();
+    const legacyCards = await page.$$('.overview-card');
+    if (!global.__UNI_MOCK__) {
+      expect(legacyCards.length).toBe(0);
+    }
   });
 
-  it('should display bean count in overview', async () => {
-    const h2Elements = await page.$$('.overview-value .h2');
-    expect(h2Elements.length).toBeGreaterThan(0);
+  it('should display active beans and stock summary in overview', async () => {
+    const overviewText = await page.$('.overview-text');
+    expect(overviewText).toBeTruthy();
   });
 
   it('should display new bean button', async () => {

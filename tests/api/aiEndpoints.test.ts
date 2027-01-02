@@ -151,6 +151,7 @@ describe('GET /api/beans/recognize quota', () => {
     });
     expect(db.aiUsage[0].count).toBe(3);
     expect((global.fetch as jest.Mock)).not.toHaveBeenCalled();
+    expect(db.aiLogs).toHaveLength(0);
   });
 
   it('reports global remaining when it is lower than user remaining', async () => {
@@ -167,6 +168,7 @@ describe('GET /api/beans/recognize quota', () => {
       globalRemaining: 0,
       remaining: 0
     });
+    expect(db.aiLogs).toHaveLength(0);
   });
 });
 
@@ -196,6 +198,7 @@ describe('POST /api/beans/recognize', () => {
     const putReq = await invoke(recognizeHandler, { method: 'PUT' });
     expect(putReq.statusCode).toBe(405);
     expect(putReq.body.error_code).toBe('METHOD_NOT_ALLOWED');
+    expect(db.aiLogs).toHaveLength(0);
   });
 
   it('rejects invalid payload before consuming quota', async () => {
@@ -206,6 +209,7 @@ describe('POST /api/beans/recognize', () => {
     expect(res.body.error_code).toBe('INVALID_IMAGE_PAYLOAD');
     expect(db.aiUsage).toHaveLength(0);
     expect(global.fetch).not.toHaveBeenCalled();
+    expect(db.aiLogs).toHaveLength(0);
   });
 
   it('returns AI_NOT_CONFIGURED before quota when no model key is set', async () => {
@@ -216,6 +220,19 @@ describe('POST /api/beans/recognize', () => {
     expect(res.statusCode).toBe(500);
     expect(res.body.error_code).toBe('AI_NOT_CONFIGURED');
     expect(db.aiUsage).toHaveLength(0);
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      user_id: USER.id,
+      kind: 'recognize',
+      model: null,
+      fallback_used: false,
+      success: false,
+      error_code: 'AI_NOT_CONFIGURED',
+      image_size_bytes: JPEG.length,
+      image_url: null,
+      result_json: null
+    });
+    expect(db.aiLogs[0].latency_ms).toBeGreaterThanOrEqual(0);
   });
 
   it('recognizes successfully, consumes one quota and returns contract fields', async () => {
@@ -236,6 +253,23 @@ describe('POST /api/beans/recognize', () => {
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
     expect(db.aiUsage).toHaveLength(1);
     expect(db.aiUsage[0].count).toBe(1);
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      user_id: USER.id,
+      kind: 'recognize',
+      model: 'gemini-3.5-flash-lite',
+      fallback_used: false,
+      success: true,
+      error_code: null,
+      image_size_bytes: JPEG.length,
+      image_url: null,
+      result_json: res.body.data
+    });
+    expect(db.aiLogs[0].latency_ms).toBeGreaterThanOrEqual(0);
+    expect(db.aiLogs[0].result_json.process).toBe('其他');
+    expect(db.aiLogs[0].result_json.processCustom).toBe('双重发酵水洗');
+    expect(JSON.stringify(db.aiLogs[0])).not.toContain(JPEG_BASE64);
+    expect(JSON.stringify(db.aiLogs[0])).not.toContain('gemini-test-key');
   });
 
   it('returns 429 DAILY_LIMIT_EXCEEDED without calling model when quota exhausted', async () => {
@@ -251,6 +285,18 @@ describe('POST /api/beans/recognize', () => {
     expect(res.statusCode).toBe(429);
     expect(res.body.error_code).toBe('DAILY_LIMIT_EXCEEDED');
     expect(global.fetch).not.toHaveBeenCalled();
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      user_id: USER.id,
+      kind: 'recognize',
+      model: null,
+      fallback_used: false,
+      success: false,
+      error_code: 'DAILY_LIMIT_EXCEEDED',
+      image_size_bytes: JPEG.length,
+      image_url: null,
+      result_json: null
+    });
   });
 
   it('returns 429 MODEL_RATE_LIMITED with Retry-After when providers rate limit', async () => {
@@ -268,6 +314,71 @@ describe('POST /api/beans/recognize', () => {
     expect(res.body.error_code).toBe('MODEL_RATE_LIMITED');
     expect(res.headers['retry-after']).toBe('17');
     expect((global.fetch as jest.Mock).mock.calls).toHaveLength(2);
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      kind: 'recognize',
+      model: 'google/gemma-4-31b-it:free',
+      fallback_used: true,
+      success: false,
+      error_code: 'MODEL_RATE_LIMITED',
+      image_size_bytes: JPEG.length,
+      image_url: null,
+      result_json: null
+    });
+  });
+
+  it('logs successful fallback with OpenRouter model and fallback_used true', async () => {
+    process.env.OPENROUTER_API_KEY = 'or-key';
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        headers: mockHeaders(),
+        json: async () => ({})
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: mockHeaders(),
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify(MODEL_DATA) } }]
+        })
+      });
+    const res = await invoke(recognizeHandler, {
+      body: { imageBase64: JPEG_BASE64, imageMimeType: 'image/jpeg' }
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.model).toBe('google/gemma-4-31b-it:free');
+    expect(res.body.fallbackUsed).toBe(true);
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      kind: 'recognize',
+      model: 'google/gemma-4-31b-it:free',
+      fallback_used: true,
+      success: true,
+      error_code: null,
+      image_url: null
+    });
+  });
+
+  it('still returns success when the log insert throws and does not leak sensitive values', async () => {
+    db.failNextAiLogInsert = true;
+    mockGeminiOk();
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await invoke(recognizeHandler, {
+        body: { imageBase64: JPEG_BASE64, imageMimeType: 'image/jpeg' }
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(db.aiLogs).toHaveLength(0);
+      const logged = errorSpy.mock.calls.flat().map(String).join(' ');
+      expect(logged).not.toContain(JPEG_BASE64);
+      expect(logged).not.toContain('gemini-test-key');
+      expect(logged).not.toContain(MODEL_DATA.name);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 
@@ -287,6 +398,20 @@ describe('POST /api/beans/image', () => {
     expect(putMock).toHaveBeenCalledTimes(1);
     expect(db.aiUsage).toHaveLength(1);
     expect(db.aiUsage[0].count).toBe(1);
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      user_id: USER.id,
+      kind: 'image',
+      model: null,
+      fallback_used: false,
+      success: true,
+      error_code: null,
+      image_size_bytes: JPEG.length,
+      image_url: VALID_IMAGE_URL,
+      result_json: null
+    });
+    expect(db.aiLogs[0].latency_ms).toBeGreaterThanOrEqual(0);
+    expect(JSON.stringify(db.aiLogs[0])).not.toContain(JPEG_BASE64);
 
     // 同一用户同一天再次上传，计数累加到 2
     putMock.mockResolvedValue({ url: VALID_IMAGE_URL });
@@ -295,6 +420,7 @@ describe('POST /api/beans/image', () => {
     });
     expect(second.statusCode).toBe(200);
     expect(db.aiUsage[0].count).toBe(2);
+    expect(db.aiLogs).toHaveLength(2);
   });
 
   it('returns 429 when shared quota exhausted', async () => {
@@ -310,6 +436,17 @@ describe('POST /api/beans/image', () => {
     expect(res.statusCode).toBe(429);
     expect(res.body.error_code).toBe('DAILY_LIMIT_EXCEEDED');
     expect(putMock).not.toHaveBeenCalled();
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      kind: 'image',
+      model: null,
+      fallback_used: false,
+      success: false,
+      error_code: 'DAILY_LIMIT_EXCEEDED',
+      image_size_bytes: JPEG.length,
+      image_url: null,
+      result_json: null
+    });
   });
 
   it('returns BLOB_NOT_CONFIGURED without consuming quota', async () => {
@@ -323,6 +460,48 @@ describe('POST /api/beans/image', () => {
     expect(res.body.error_code).toBe('BLOB_NOT_CONFIGURED');
     expect(db.aiUsage).toHaveLength(0);
     expect(putMock).not.toHaveBeenCalled();
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      kind: 'image',
+      success: false,
+      error_code: 'BLOB_NOT_CONFIGURED',
+      image_url: null,
+      result_json: null
+    });
+  });
+
+  it('logs INTERNAL_ERROR when Blob upload fails and still returns 500', async () => {
+    putMock.mockRejectedValue(new Error('blob upload failed'));
+    const res = await invoke(imageHandler, {
+      body: { imageBase64: JPEG_BASE64, imageMimeType: 'image/jpeg' }
+    });
+    expect(res.statusCode).toBe(500);
+    expect(res.body.error_code).toBe('INTERNAL_ERROR');
+    expect(db.aiLogs).toHaveLength(1);
+    expect(db.aiLogs[0]).toMatchObject({
+      kind: 'image',
+      success: false,
+      error_code: 'INTERNAL_ERROR',
+      image_size_bytes: JPEG.length,
+      image_url: null,
+      result_json: null
+    });
+  });
+
+  it('still returns success when image log insert throws', async () => {
+    db.failNextAiLogInsert = true;
+    putMock.mockResolvedValue({ url: VALID_IMAGE_URL });
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await invoke(imageHandler, {
+        body: { imageBase64: JPEG_BASE64, imageMimeType: 'image/jpeg' }
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(db.aiLogs).toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('requires JWT and rejects unsupported mime', async () => {
@@ -337,6 +516,7 @@ describe('POST /api/beans/image', () => {
     });
     expect(badMime.statusCode).toBe(400);
     expect(badMime.body.error_code).toBe('UNSUPPORTED_IMAGE_TYPE');
+    expect(db.aiLogs).toHaveLength(0);
   });
 });
 

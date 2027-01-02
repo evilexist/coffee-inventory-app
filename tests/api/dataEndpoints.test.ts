@@ -110,9 +110,52 @@ describe('read-only token can GET the four data endpoints', () => {
     expect(stats.body).toEqual({
       success: true,
       monthly: [],
-      countries: [],
+      countries: [
+        {
+          country: '未知',
+          beans: 1,
+          activeBeans: 1,
+          stockGrams: 100,
+          outGrams: 0
+        }
+      ],
       depleted: []
     });
+  });
+
+  it('counts activeBeans as stock > 0 and not soft-deleted per country', async () => {
+    const createdAt = new Date('2026-12-20T00:00:00.000Z');
+    db.addUser({ id: 'user-2', username: 'bob', display_name: 'Bob', is_active: true });
+    // 埃塞俄比亚：一支有库存、一支零库存、一支软删除（不计入）
+    db.beans.push(
+      { id: 'et-active', user_id: USER.id, name: 'A', origin_country: '埃塞俄比亚', stock: 100, deleted_at: null, created_at: createdAt },
+      { id: 'et-empty', user_id: USER.id, name: 'B', origin_country: '埃塞俄比亚', stock: 0, deleted_at: null, created_at: createdAt },
+      { id: 'et-deleted', user_id: USER.id, name: 'C', origin_country: '埃塞俄比亚', stock: 50, deleted_at: createdAt, created_at: createdAt },
+      // 巴西：全部零库存
+      { id: 'br-empty', user_id: USER.id, name: 'D', origin_country: '巴西', stock: 0, deleted_at: null, created_at: createdAt },
+      // 其他用户的数据不混入
+      { id: 'other-user', user_id: 'user-2', name: 'E', origin_country: '埃塞俄比亚', stock: 80, deleted_at: null, created_at: createdAt }
+    );
+
+    const res = await invoke(statsHandler, { query: { type: 'countries' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data).toEqual([
+      {
+        country: '埃塞俄比亚',
+        beans: 2,
+        activeBeans: 1,
+        stockGrams: 100,
+        outGrams: 0
+      },
+      {
+        country: '巴西',
+        beans: 1,
+        activeBeans: 0,
+        stockGrams: 0,
+        outGrams: 0
+      }
+    ]);
   });
 
   it('allows includeDeleted=true on GET /api/beans and hides deleted beans by default', async () => {

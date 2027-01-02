@@ -24,7 +24,11 @@ const BUSINESS_SCHEMA: Record<string, string[]> = {
 };
 
 const AI_SCHEMA: Record<string, string[]> = {
-  ai_recognition_usage: ['user_id', 'usage_date', 'count', 'updated_at']
+  ai_recognition_usage: ['user_id', 'usage_date', 'count', 'updated_at'],
+  ai_recognition_logs: [
+    'id', 'user_id', 'kind', 'model', 'fallback_used', 'success', 'error_code',
+    'latency_ms', 'image_size_bytes', 'image_url', 'result_json', 'created_at'
+  ]
 };
 
 const MIGRATION_007 = 'db/migrations/007_reconcile_current_schema.sql';
@@ -32,6 +36,7 @@ const MIGRATION_009 = 'db/migrations/009_add_initial_weight_to_coffee_beans.sql'
 const MIGRATION_010 = 'db/migrations/010_create_api_tokens.sql';
 const MIGRATION_011 = 'db/migrations/011_add_image_url_to_coffee_beans.sql';
 const MIGRATION_012 = 'db/migrations/012_create_ai_recognition_usage.sql';
+const MIGRATION_013 = 'db/migrations/013_create_ai_recognition_logs.sql';
 
 function getMigrationFilesForMissing(missing: Array<{ table: string; columns: string[] }>): string[] {
   const files = new Set<string>();
@@ -42,6 +47,10 @@ function getMigrationFilesForMissing(missing: Array<{ table: string; columns: st
     }
     if (item.table === 'ai_recognition_usage') {
       files.add(MIGRATION_012);
+      continue;
+    }
+    if (item.table === 'ai_recognition_logs') {
+      files.add(MIGRATION_013);
       continue;
     }
     if (item.table === 'coffee_beans') {

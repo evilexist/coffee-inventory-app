@@ -3,8 +3,9 @@ import { authenticate } from '../auth/middleware';
 import sql from '../db';
 import { ApiError } from '../../src/utils/error';
 import { ensureAiSchemaReady } from '../db/init';
-import { decodeImagePayload } from '../../shared/bean-recognition';
+import { decodeImagePayload, type DecodedImagePayload } from '../../shared/bean-recognition';
 import { consumeAiQuota } from '../../shared/ai-quota';
+import { writeAiRecognitionLog } from '../../shared/ai-log';
 import { isBlobConfigured, uploadBeanImage } from '../../shared/blob-store';
 
 export const config = {
@@ -21,10 +22,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const userId = await authenticate(req, res);
   if (!userId) return;
 
+  const startedAt = Date.now();
+  let decoded: DecodedImagePayload | null = null;
+  let logRecorded = false;
+
+  const recordLog = async (input: {
+    success: boolean;
+    errorCode?: string | null;
+    imageUrl?: string | null;
+  }) => {
+    if (!decoded || logRecorded) return;
+    logRecorded = true;
+    await writeAiRecognitionLog(sql, {
+      userId,
+      kind: 'image',
+      model: null,
+      fallbackUsed: false,
+      success: input.success,
+      errorCode: input.success ? null : input.errorCode ?? null,
+      latencyMs: Date.now() - startedAt,
+      imageSizeBytes: decoded.sizeBytes,
+      imageUrl: input.success ? input.imageUrl ?? null : null,
+      result: null
+    });
+  };
+
   try {
     await ensureAiSchemaReady();
 
-    const image = decodeImagePayload(req.body);
+    decoded = decodeImagePayload(req.body);
 
     if (!isBlobConfigured()) {
       throw new ApiError(500, 'BLOB_NOT_CONFIGURED', '图片存储未配置');
@@ -33,7 +59,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // 图片上传沿用识图限额：与 /api/beans/recognize 共用同一每日计数与上限
     await consumeAiQuota(sql, userId);
 
-    const uploaded = await uploadBeanImage(image.buffer, image.mimeType);
+    const uploaded = await uploadBeanImage(decoded.buffer, decoded.mimeType);
+
+    await recordLog({
+      success: true,
+      imageUrl: uploaded.url
+    });
 
     return res.status(200).json({
       success: true,
@@ -42,6 +73,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       sizeBytes: uploaded.sizeBytes
     });
   } catch (error: any) {
+    if (decoded) {
+      await recordLog({
+        success: false,
+        errorCode: error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
+      });
+    }
+
     if (error instanceof ApiError) {
       return res.status(error.status).json({
         error: error.message,

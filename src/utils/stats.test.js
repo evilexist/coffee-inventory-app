@@ -15,8 +15,13 @@ const {
   shiftMonth,
   sortCountriesByConsumed,
   sortDepletedByLastOut,
+  sumCountryActiveBeans,
   sumCountryBeans,
   sumCountryStock,
+  countActiveBeans,
+  resolveActiveBeans,
+  resolveStockGrams,
+  cupsFromStock,
   toYearMonth
 } = require('./stats.js');
 
@@ -95,6 +100,45 @@ describe('stats: 汇总', () => {
   it('最大累计喝过克数', () => {
     expect(maxConsumedOf(countries)).toBe(300);
     expect(maxConsumedOf([])).toBe(0);
+  });
+
+  it('在喝支数求和：任一国家行缺少 activeBeans 时返回 null', () => {
+    const active = [
+      { country: '埃塞俄比亚', beans: 2, activeBeans: 1, stockGrams: 120, outGrams: 300 },
+      { country: '巴西', beans: 3, activeBeans: 0, stockGrams: 0, outGrams: 50 }
+    ];
+    expect(sumCountryActiveBeans(active)).toBe(1);
+    expect(sumCountryActiveBeans([])).toBe(0);
+    expect(sumCountryActiveBeans(null)).toBe(0);
+    expect(sumCountryActiveBeans([{ country: 'A', beans: 1, activeBeans: 2 }, { country: 'B', beans: 1 }])).toBeNull();
+    expect(sumCountryActiveBeans([{ country: 'A', beans: 1, activeBeans: null }])).toBeNull();
+  });
+
+  it('在喝支数回退：仅已加载全部豆子时回退列表计数', () => {
+    const list = [{ stock: 100 }, { stock: 0 }, { stock: 12.5 }, { stock: null }];
+    expect(countActiveBeans(list)).toBe(2);
+    expect(resolveActiveBeans([{ activeBeans: 3 }], list, false)).toBe(3);
+    expect(resolveActiveBeans([{ beans: 1 }], list, false)).toBeNull();
+    expect(resolveActiveBeans([{ beans: 1 }], list, true)).toBe(2);
+    expect(resolveActiveBeans(null, list, false)).toBeNull();
+    expect(resolveActiveBeans(null, list, true)).toBe(2);
+  });
+
+  it('总库存回退：统计接口不可用时仅已加载全部豆子才回退列表求和', () => {
+    const list = [{ stock: 100 }, { stock: 0 }, { stock: 12.5 }];
+    expect(resolveStockGrams([{ stockGrams: 140.2 }], list, false)).toBe(140.2);
+    expect(resolveStockGrams([], list, false)).toBe(0);
+    expect(resolveStockGrams(null, list, false)).toBeNull();
+    expect(resolveStockGrams(null, list, true)).toBe(112.5);
+  });
+
+  it('约几杯按显示的四舍五入整数克数计算并向下取整', () => {
+    expect(cupsFromStock(0)).toBe(0);
+    expect(cupsFromStock(14.4)).toBe(0);
+    expect(cupsFromStock(14.6)).toBe(1);
+    expect(cupsFromStock(140)).toBe(9);
+    expect(cupsFromStock(29.5)).toBe(2);
+    expect(cupsFromStock(null)).toBe(0);
   });
 });
 

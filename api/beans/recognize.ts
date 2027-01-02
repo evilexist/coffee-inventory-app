@@ -6,10 +6,13 @@ import { ensureAiSchemaReady } from '../db/init';
 import {
   decodeImagePayload,
   formatRecognitionErrorLog,
+  getRecognitionErrorMeta,
   isAiConfigured,
-  recognizeBeanImage
+  recognizeBeanImage,
+  type DecodedImagePayload
 } from '../../shared/bean-recognition';
 import { consumeAiQuota, getAiQuotaStatus } from '../../shared/ai-quota';
+import { writeAiRecognitionLog } from '../../shared/ai-log';
 
 export const config = {
   maxDuration: 30
@@ -25,6 +28,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const userId = await authenticate(req, res);
   if (!userId) return;
 
+  const startedAt = Date.now();
+  let decoded: DecodedImagePayload | null = null;
+  let logRecorded = false;
+
+  const recordLog = async (input: {
+    success: boolean;
+    model?: string | null;
+    fallbackUsed?: boolean;
+    errorCode?: string | null;
+    result?: any;
+  }) => {
+    if (!decoded || logRecorded) return;
+    logRecorded = true;
+    await writeAiRecognitionLog(sql, {
+      userId,
+      kind: 'recognize',
+      model: input.model ?? null,
+      fallbackUsed: Boolean(input.fallbackUsed),
+      success: input.success,
+      errorCode: input.success ? null : input.errorCode ?? null,
+      latencyMs: Date.now() - startedAt,
+      imageSizeBytes: decoded.sizeBytes,
+      imageUrl: null,
+      result: input.success ? input.result : null
+    });
+  };
+
   try {
     await ensureAiSchemaReady();
 
@@ -34,7 +64,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ success: true, quota });
     }
 
-    const image = decodeImagePayload(req.body);
+    decoded = decodeImagePayload(req.body);
 
     if (!isAiConfigured()) {
       throw new ApiError(500, 'AI_NOT_CONFIGURED', '识图模型未配置');
@@ -42,7 +72,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     await consumeAiQuota(sql, userId);
 
-    const result = await recognizeBeanImage(image);
+    const result = await recognizeBeanImage(decoded);
+
+    await recordLog({
+      success: true,
+      model: result.model,
+      fallbackUsed: result.fallbackUsed,
+      result: result.data
+    });
 
     return res.status(200).json({
       success: true,
@@ -52,6 +89,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       data: result.data
     });
   } catch (error: any) {
+    if (decoded) {
+      const meta = getRecognitionErrorMeta(error);
+      await recordLog({
+        success: false,
+        model: meta.model,
+        fallbackUsed: meta.fallbackUsed,
+        errorCode: error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
+      });
+    }
+
     if (error instanceof ApiError) {
       if (error.code === 'MODEL_RATE_LIMITED') {
         const retryAfter = Number(error.details?.retryAfterSeconds) || 60;

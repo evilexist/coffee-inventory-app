@@ -56,6 +56,7 @@ async function queryCountries(userId: string) {
     SELECT
       b.country,
       COUNT(*) AS beans,
+      COUNT(*) FILTER (WHERE b.stock > 0) AS active_beans,
       COALESCE(SUM(b.stock), 0) AS stock_g,
       COALESCE(SUM(c.out_g), 0) AS out_g
     FROM bean b
@@ -67,6 +68,7 @@ async function queryCountries(userId: string) {
   return rows.map((r: any) => ({
     country: r.country,
     beans: parseInt(r.beans),
+    activeBeans: parseInt(r.active_beans),
     stockGrams: Number(r.stock_g),
     outGrams: Number(r.out_g)
   }));

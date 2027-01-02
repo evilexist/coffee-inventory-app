@@ -160,6 +160,7 @@ export interface StatsMonthly {
 export interface StatsCountry {
   country: string;
   beans: number;
+  activeBeans?: number; // stock > 0 且未软删除；旧后端可能不返回
   stockGrams: number;
   outGrams: number; // 累计出库（喝过）克数
 }

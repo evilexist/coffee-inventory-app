@@ -30,6 +30,21 @@ export interface FakeBean {
   [key: string]: any;
 }
 
+export interface FakeAiLog {
+  id: string;
+  user_id: string;
+  kind: 'recognize' | 'image';
+  model: string | null;
+  fallback_used: boolean;
+  success: boolean;
+  error_code: string | null;
+  latency_ms: number;
+  image_size_bytes: number;
+  image_url: string | null;
+  result_json: any;
+  created_at: Date;
+}
+
 export function hashToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }
@@ -56,8 +71,10 @@ export function createFakeDb(options: { now?: Date } = {}) {
     inventoryLogs: [] as any[],
     tastingRecords: [] as any[],
     aiUsage: [] as Array<{ user_id: string; usage_date: string; count: number; updated_at: Date }>,
+    aiLogs: [] as FakeAiLog[],
     queries: [] as Array<{ text: string; values: any[] }>,
     failNextTokenUpdate: false,
+    failNextAiLogInsert: false,
     tokenUpdateGate: null as Promise<void> | null
   };
 
@@ -188,6 +205,43 @@ export function createFakeDb(options: { now?: Date } = {}) {
       const [id, userId] = values;
       const token = state.tokens.find(row => row.id === id && row.user_id === userId);
       return token ? [snapshot(token)] : [];
+    }
+
+    // AI 调用日志：写入（失败注入用于验证日志异常不影响接口）
+    if (text.startsWith('insert into ai_recognition_logs')) {
+      if (state.failNextAiLogInsert) {
+        state.failNextAiLogInsert = false;
+        throw new Error('模拟 AI 调用日志写入失败');
+      }
+      const [
+        id,
+        userId,
+        kind,
+        model,
+        fallbackUsed,
+        success,
+        errorCode,
+        latencyMs,
+        imageSizeBytes,
+        imageUrl,
+        resultJson
+      ] = values;
+      const row: FakeAiLog = {
+        id,
+        user_id: userId,
+        kind,
+        model: model ?? null,
+        fallback_used: Boolean(fallbackUsed),
+        success: Boolean(success),
+        error_code: errorCode ?? null,
+        latency_ms: Number(latencyMs),
+        image_size_bytes: Number(imageSizeBytes),
+        image_url: imageUrl ?? null,
+        result_json: typeof resultJson === 'string' ? JSON.parse(resultJson) : null,
+        created_at: new Date(state.now)
+      };
+      state.aiLogs.push(row);
+      return [row];
     }
 
     // AI 识图/图片上传每日限额：只读查询今日剩余额度
@@ -358,6 +412,45 @@ export function createFakeDb(options: { now?: Date } = {}) {
         row => row.user_id === userId && (beanId === null || row.bean_id === beanId)
       ).length;
       return [{ total: String(total) }];
+    }
+
+    // 统计查询：countries 按产地聚合（含 activeBeans = stock > 0 且未软删除）
+    if (text.includes('with bean as') && text.includes('as active_beans')) {
+      const userId = values[0];
+      const beans = state.beans.filter(
+        row => row.user_id === userId && row.deleted_at === null
+      );
+      const groups = new Map<
+        string,
+        { country: string; beans: number; active_beans: number; stock_g: number; out_g: number }
+      >();
+      for (const bean of beans) {
+        const rawCountry = typeof bean.origin_country === 'string' ? bean.origin_country : '';
+        const country = rawCountry !== '' ? rawCountry : '未知';
+        let group = groups.get(country);
+        if (!group) {
+          group = { country, beans: 0, active_beans: 0, stock_g: 0, out_g: 0 };
+          groups.set(country, group);
+        }
+        group.beans += 1;
+        const stock = Number(bean.stock);
+        if (Number.isFinite(stock)) {
+          if (stock > 0) group.active_beans += 1;
+          group.stock_g += stock;
+        }
+        const outGrams = state.inventoryLogs
+          .filter(
+            log =>
+              log.user_id === userId &&
+              log.bean_id === bean.id &&
+              log.type === 'OUT'
+          )
+          .reduce((sum, log) => sum + (Number(log.amount) || 0), 0);
+        group.out_g += outGrams;
+      }
+      return Array.from(groups.values())
+        .sort((a, b) => b.beans - a.beans || a.country.localeCompare(b.country))
+        .map(group => ({ ...group }));
     }
 
     // 业务表：出入库列表

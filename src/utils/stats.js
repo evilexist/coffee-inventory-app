@@ -122,6 +122,67 @@ export function sumCountryStock(countries) {
   return (countries || []).reduce((sum, row) => sum + (Number(row && row.stockGrams) || 0), 0);
 }
 
+/**
+ * 在喝支数求和。任一行缺少 activeBeans（旧后端或字段缺失）时返回 null，
+ * 调用方不得把它当成 0，应显示「—」或仅在确认已加载全部列表时回退列表计数。
+ */
+export function sumCountryActiveBeans(countries) {
+  const rows = countries || [];
+  let total = 0;
+  for (const row of rows) {
+    if (!row || row.activeBeans === undefined || row.activeBeans === null) return null;
+    const n = Number(row.activeBeans);
+    if (!Number.isFinite(n)) return null;
+    total += Math.max(0, Math.round(n));
+  }
+  return total;
+}
+
+/** 已加载列表中 stock > 0 的豆子数（仅列表完整时可用于回退） */
+export function countActiveBeans(beans) {
+  return (beans || []).filter((bean) => {
+    const stock = Number(bean && bean.stock);
+    return Number.isFinite(stock) && stock > 0;
+  }).length;
+}
+
+/** 已加载列表的库存总和（仅列表完整时可用于回退） */
+export function sumBeanStock(beans) {
+  return (beans || []).reduce((sum, bean) => {
+    const stock = Number(bean && bean.stock);
+    return sum + (Number.isFinite(stock) ? stock : 0);
+  }, 0);
+}
+
+/**
+ * 库存页在喝支数：优先用统计接口的 countries.activeBeans；
+ * 仅当已加载全部豆子（allLoaded=true）时才允许回退到列表计数，否则返回 null。
+ */
+export function resolveActiveBeans(countries, beans, allLoaded) {
+  if (Array.isArray(countries)) {
+    const fromStats = sumCountryActiveBeans(countries);
+    if (fromStats !== null) return fromStats;
+  }
+  return allLoaded ? countActiveBeans(beans) : null;
+}
+
+/**
+ * 库存页总库存：优先用统计接口 countries.stockGrams；
+ * 统计接口不可用时仅在已加载全部豆子时回退列表求和，否则返回 null（显示「—」）。
+ */
+export function resolveStockGrams(countries, beans, allLoaded) {
+  if (Array.isArray(countries)) return sumCountryStock(countries);
+  return allLoaded ? sumBeanStock(beans) : null;
+}
+
+/** 约几杯：以显示的四舍五入整数总库存计算，向下取整（14.6g 显示 15g，约 1 杯） */
+export function cupsFromStock(stockGrams) {
+  const n = Number(stockGrams);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const rounded = Math.max(0, Math.round(n));
+  return Math.floor(rounded / 15);
+}
+
 /** 出库记录按最后一杯倒序，没有日期的排最后 */
 export function sortDepletedByLastOut(depleted) {
   return (depleted || []).slice().sort((a, b) => {
